@@ -1,0 +1,40 @@
+# Tier-2: PEFT (LoRA) ablation. SFT is full + shared (already cached from Tier-1);
+# ft_regime applies to the RL calibration phase only. The 'full' comparison rows come
+# from Tier-1, so we only run LoRA here. (prompt/prefix are blocked by the TRL
+# value-head wrapper restriction; deferred.)
+# 2 models x 2 datasets x 3 methods x 3 seeds = 36 LoRA RL+eval runs.
+
+axes:
+  models: ["google-t5/t5-base", "gpt2"]
+  datasets: ["clinc150", "banking77"]
+  methods: ["entropy_rl", "distance_rl", "combined"]
+  ft_regimes: ["lora"]
+  seeds: [0, 1, 2]
+
+base:
+  cache_dir: /home/ec2-user/SageMaker/maestro_eval/cache_dir
+  sft_cache_root: /home/ec2-user/SageMaker/maestro_eval/sft_cache
+  output_root: /home/ec2-user/SageMaker/maestro_eval/runs
+  max_input_len: 64
+  max_target_len: 12
+  id_sample_size: 1000
+  peft: {lora_r: 16, lora_alpha: 32, lora_dropout: 0.05}
+  train:
+    sft_epochs: 3
+    sft_batch_size: 32
+    sft_lr: 5.0e-5
+    rl_algo: self_critical
+    batch_size: 32
+    mini_batch_size: 8
+    rl_epochs: 4
+    lr: 1.0e-5
+    backbone_lr_scale: 0.1
+    warmup_head_steps: 20
+    init_kl_coef: 0.2
+  entropy: {lambda_q: 0.5, lambda_c: 1.0, lambda_e: 1.0, h0: 2.0}
+  distance: {n_components: 8, lambda_d: 0.5, lambda_repel: 1.0, margin: 3.0, k_sync: 2}
+
+eval:
+  max_test: 600
+  md_fit_size: 2000
+  mc_passes: 0

@@ -1,0 +1,914 @@
+% This must be in the first 5 lines to tell arXiv to use pdfLaTeX, which is strongly recommended.
+\pdfoutput=1
+% In particular, the hyperref package requires pdfLaTeX in order to break URLs across lines.
+
+\documentclass[11pt]{article}
+
+% Remove the "review" option to generate the final version.
+\usepackage[review]{emnlp2023}
+
+% Standard package includes
+\usepackage{times}
+\usepackage{latexsym}
+
+% For proper rendering and hyphenation of words containing Latin characters (including in bib files)
+\usepackage[T1]{fontenc}
+% For Vietnamese characters
+% \usepackage[T5]{fontenc}
+% See https://www.latex-project.org/help/documentation/encguide.pdf for other character sets
+
+% This assumes your files are encoded as UTF8
+\usepackage[utf8]{inputenc}
+
+% This is not strictly necessary and may be commented out.
+% However, it will improve the layout of the manuscript,
+% and will typically save some space.
+\usepackage{microtype}
+
+% This is also not strictly necessary and may be commented out.
+% However, it will improve the aesthetics of text in
+% the typewriter font.
+\usepackage{inconsolata}
+\usepackage{graphicx}
+\usepackage{booktabs}
+\usepackage{multirow}
+\usepackage[font=small,skip=2pt]{caption}
+\usepackage{stfloats}      % preferred with IEEEtran
+\usepackage{amsmath}
+\usepackage{hyperref}
+\usepackage{fancyhdr}
+\usepackage{algorithm}
+\usepackage{amsfonts}
+\usepackage{amssymb}
+\usepackage{algpseudocode}
+\usepackage{hyperref}
+
+% If the title and author information does not fit in the area allocated, uncomment the following
+%
+%\setlength\titlebox{<dim>}
+%
+% and set <dim> to something 5cm or larger.
+
+\title{Calibrating Short-Text Generative Models for Out-of-Distribution Detection with Reinforcement Learning}
+
+% Author information can be set in various styles:
+% For several authors from the same institution:
+% \author{Author 1 \and ... \and Author n \\
+%         Address line \\ ... \\ Address line}
+% if the names do not fit well on one line use
+%         Author 1 \\ {\bf Author 2} \\ ... \\ {\bf Author n} \\
+% For authors from different institutions:
+% \author{Author 1 \\ Address line \\  ... \\ Address line
+%         \And  ... \And
+%         Author n \\ Address line \\ ... \\ Address line}
+% To start a separate ``row'' of authors use \AND, as in
+% \author{Author 1 \\ Address line \\  ... \\ Address line
+%         \AND
+%         Author 2 \\ Address line \\ ... \\ Address line \And
+%         Author 3 \\ Address line \\ ... \\ Address line}
+
+\author{Siddharth Sharma \\
+  Amazon Inc. \\
+  \texttt{eshasidd@amazon.com} \\\And
+  Second Author \\
+  Sahika Genc \\
+  \texttt{sahika@amazon.com} \\}
+
+\begin{document}
+\maketitle
+\begin{abstract}
+Small language models are increasingly used for NLP applications in search and information retrieval systems that operate on \emph{short text} queries. Short inputs provide little context, causing severe miscalibration and overconfident hallucination under distribution shift. The standard remedy bolts a separate out-of-distribution (OOD) detector to enable \textit{selective generation}, allowing the model to answer in-domain inputs and abstain on out-of-distribution ones, but at the cost of additional latency and maintenance. We instead calibrate the model \emph{in place} with two lightweight reinforcement-learning post-training methods. (1) An \textbf{entropy-aware} calibrator learns a temperature head, rewarding low-entropy confident generation on in-distribution (ID) inputs and high-entropy abstention on OOD inputs. (2) A \textbf{distance-aware} calibrator (DARL) uses a Mahalanobis reward over a Gaussian-mixture manifold, pulling ID embeddings toward the manifold and pushing OOD embeddings away, stabilized by a Double-DQN like anchor--target mechanism with periodic covariance refresh. 
+
+Across representative encoder–decoder backbones and seven decoder-only models spanning 124M–1.5B parameters, we find an architecture-dependent split: distance-aware calibration matches static Mahalanobis detection on encoder–decoder models without an extra inference module, while entropy-aware calibration is most reliable for decoder-only models. Both methods preserve ID accuracy and enable selective generation without a separate OOD detector.
+
+\end{abstract}
+
+\section{Introduction}
+\begin{figure}[t]
+  \centering
+  \includegraphics[width=\columnwidth]{paper/fig1_teaser_col.pdf}
+  \vspace{-2em}
+  \caption{\textbf{One model, two reflexes.} In-place RL post-training gives a
+  short-text generative model two complementary, in-model calibration signals---token
+  entropy (best on decoder-only) and a Mahalanobis distance $d_{\min}$ (best on
+  encoder--decoder)---enabling \textbf{selective generation} (answer when confident,
+  abstain when out-of-distribution) with no separate OOD detector.}
+  \label{fig:teaser}
+\vspace{-1.5em}
+\end{figure}
+
+Modern search and information-retrieval (\textit{IR}) systems increasingly use small generative language models (SLM\footnote{SLM: \url{https://en.wikipedia.org/wiki/Small_language_model}}) for domain-specific \textit{short-text} tasks such as query rewriting~\citep{yu2020fewshot}, entity normalization~\citep{weston2019named}, slot tagging~\citep{goo2018slotgated}, spell correction~\citep{sharma2024amazonmusicspell}, and intent generation~\citep{larson2019clinc150}. Increasingly, these components can be cast as conditional generation tasks handled by small domain-specific language models. In production, however, such models must not only generate accurate outputs for in-domain queries, but also recognize when a short input falls outside their domain, intent space, or supported entity inventory.
+
+Short inputs are precisely where generative models are least reliable. Prior work shows that short texts are scarce in training data and cause \emph{severe miscalibration}: token-level confidence can exceed accuracy by large margins, and models over-generate and hallucinate when the input drifts out of distribution (OOD)~\cite{10.1162/coli_a_00435}. The common production remedy is to attach a separate OOD detector that abstains when an input looks anomalous~\cite{ren2023ood_selective_generation}; however, this auxiliary module adds latency and maintenance overhead, and leaves the underlying model just as overconfident. In-model calibration for short-text generative models i.e. making the model itself self-aware remains largely unexplored.
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{paper/fig_motivation_v2.pdf}
+  \caption{\textbf{A domain-adapted SLM should answer what it knows and defer the
+  rest.} In production search/IR, a small model fine-tuned for a narrow domain
+  (here, e-commerce) occupies a compact \emph{competence region} in embedding space
+  (teal manifold): short in-domain product queries such as \emph{``wireless
+  earbuds''} fall inside it, while inputs from unrelated domains---law, medicine,
+  finance, travel---land far outside. Our calibration learns this boundary
+  \emph{in place} during RL post-training (dashed contour), with no bolt-on OOD
+  detector. This yields \textbf{selective generation}: for in-distribution queries
+  the domain SLM stays confident and returns an on-catalog answer, whereas
+  out-of-distribution inputs are abstained on and routed to a safe off-the-shelf
+  default. Without such calibration, the SLM remains over-confident on legal,
+  medical, and financial queries, producing silent hallucinations in production.}
+  \label{fig:motivation}
+\end{figure*}
+
+
+
+% Short, keyword-style inputs are common across intent and query understanding, yet conditional generation for short texts (STs) remains under-studied. Models trained predominantly on longer text over-generate and hallucinate on STs due to insufficient context~\cite{10.1162/coli_a_00435}, and this fragility is amplified under distribution shift. 
+
+We address this with two lightweight reinforcement-learning post-training calibrators that embed robustness directly into the model (Figure~\ref{fig:motivation}): \emph{entropy-aware RL}, which learns a temperature head to keep token-level entropy low on in-distribution (ID) inputs and high on OOD ones, and \emph{distance-aware RL} (DARL), which shapes embeddings toward an in-domain Gaussian-mixture manifold while repelling OOD points. Both enable \emph{selective generation}---answer when confident, abstain when not, as a single-model solution with no separate OOD module at inference.
+Our contributions are: (i) two in-model RL calibrators for short-text OOD detection and selective generation; (ii) a rigorous evaluation across two encoder--decoder and seven decoder-only models (124M--1.1B) on short-text intent benchmarks with near- and far-OOD, strong baselines (MSP, energy, MC-dropout, static Mahalanobis), three seeds, and calibration/selective-generation metrics; and (iii) the finding that the two calibrators are \emph{architecture-complementary}---distance-aware calibration is best for encoder--decoder models, entropy-aware calibration for decoder-only models.
+
+
+
+\section{Related Research}
+
+\noindent\textbf{Short Text And Inference Miscalibration}: 
+The only systematic study focused on STs in NMT is \citet{10.1162/coli_a_00435}. They show that STs like search queries, entity names etc. are scarce in NMT training data, causing transformers to be \emph{severely miscalibrated}: token-level confidence exceeds accuracy by up to 25 Inf-ECE (see Appendix~\ref{app:inf-ece}) points, even though phrase-based SMT outperforms NMT only on this bucket. Upsampling STs narrows the Inf-ECE gap and cuts over-translation errors, confirming that length-imbalance, rather than architecture, drives miscalibration. A complementary Monte-Carlo-dropout \cite{gal2016dropout, dong-etal-2018-confidence} analysis of uncertainty localises the problem to cross-attention layers, reinforcing the hypothesis that STs lack contextual signals. Short, entity-heavy inputs are common across intent classification and query understanding, so STs dominate these workloads. Such brevity inflates confidence and magnifies OOD shocks under distribution shift, demanding in-model calibration that keeps the model both accurate and self-aware.
+
+\noindent\textbf{Over-fitting And Miscalibration Issues In Seq2Seq Models}: 
+Broader calibration issues in sequence-to-sequence models have been documented in specific contexts. \citet{kumar2019calibration} demonstrate that modern NMT models are surprisingly miscalibrated even when conditioned on true previous tokens, with severe miscalibration of EOS tokens and suppression of attention uncertainty. \citet{wang-etal-2020-inference} show that while NMT models trained with label smoothing are well-calibrated on training data, miscalibration remains a severe challenge during inference due to the discrepancy between training and inference. \citet{Malinin2021UncertaintyEI} investigate uncertainty estimation for structured prediction tasks within an ensemble-based framework, providing baselines for token-level and sequence-level error detection on machine translation datasets.
+
+\noindent\textbf{Calibration And OOD Detection Issues In Domain Adapted Decoder-Only SLMs}:
+Supervised fine-tuning on a narrow domain sharpens an SLM on its in-distribution intents and entities, but the same specialization leaves it confidently wrong on inputs outside that competence region—precisely the regime search and IR systems operate in, where production traffic continually drifts onto new entities, ambiguous intents, and unsupported domains. Calibration established in-distribution does not survive this shift: even LMs whose pretrained probabilities are well-calibrated lose calibration on tasks and inputs unseen during training \citep{kadavath2022know}, and feedback-based post-training can further degrade the calibration of a model's conditional probabilities \citep{tian-etal-2023-just}.
+
+\noindent\textbf{Mahalanobis OOD Detection for Conditional Generation —Static but Costly:}
+\citet{ren2023ood_selective_generation} flag OOD examples by measuring the
+Mahalanobis distance between encoder/decoder embeddings and Gaussian fits to
+training data (details in Appendix~\ref{app:iclr23_ood}).  
+While lightweight, the method freezes those Gaussians after training and
+adds a separate OOD module—raising latency and leaving the model unable to
+learn richer representations of new training examples.
+
+Thus none of these methods tackles our central issue: calibrating a short-text generative model \emph{in place} while flagging OOD inputs---hence our RL-based calibration layer.
+
+\smallskip
+\noindent\textbf{Our learnable calibration layer.}  
+We instead turn the distance signal into a \emph{reward}: \emph{distance-aware RL} §\ref{sec:distance_aware_rl} nudges in-domain embeddings toward the Gaussian manifold while pushing OOD points away, and \emph{entropy-aware RL} §\ref{sec:entropy_rl} (inspired by entropy-regularized exploration \citep{HAN2023476}) forces high-entropy token distributions on suspected OOD queries.  
+
+
+
+Because both calibrators are learned during post-training fine-tuning, they update the model’s own parameters rather than bolting on a new module, giving us an end-to-end, single-model solution with no extra latency.
+% \begin{figure}[h]
+%     \centering
+%     \includegraphics[width=\columnwidth]{figures/entropy_aware_rl_seq2seq.png}
+%     \caption{Mean sequence entropy distributions before and after RL calibration.
+% Output on OOD inputs, shift toward higher entropy, enabling uncertainty detection.}
+%     \vspace{-\baselineskip} % Reduce space after the table
+%     \label{fig:entropy-aware-rl}
+% \end{figure}
+
+\section{Methodology}
+We take pretrained generative backbones, supervise-fine-tune (SFT) them on in-distribution short-text data, and then add a single \emph{post-training} calibration phase using one of two RL methods: (i) \textbf{entropy-aware RL}, which learns a temperature head to shape output entropy, and (ii) \textbf{distance-aware RL} (DARL), which shapes embeddings via a Mahalanobis reward. The next subsections describe backbones and SFT (\S\ref{sec:pretraining}), entropy-aware calibration (\S\ref{sec:entropy_rl}), and distance-aware calibration (\S\ref{sec:distance_aware_rl}).
+
+\subsection{Backbones and Supervised Fine-Tuning}\label{sec:pretraining}
+We evaluate two families of \emph{pretrained} backbones to test whether the calibrators
+generalize across architectures. Encoder--decoder: BART-base~\cite{lewis-etal-2020-bart}
+and T5-base~\cite{JMLR:v21:20-074}. Decoder-only: GPT-2, Qwen2.5-0.5B, OPT-350M,
+Pythia-410M, SmolLM2-360M and TinyLlama-1.1B, spanning 124M--1.1B parameters. Each model
+is supervise-fine-tuned on the in-distribution training split only (no OOD leakage), with
+the short input framed as conditional generation of the label string (a task token is
+prepended to the input). SFT is shared across calibration methods and seeds. The temperature
+head and the distance manifold operate on the model's own hidden states, so both
+calibrators apply uniformly to either architecture; the only family-specific choice is
+that the temperature head pools the encoder state (encoder--decoder) or the prompt's final
+hidden states (decoder-only).
+
+
+% \subsection{Entropy-Aware Reinforcement Calibration}
+% \label{sec:entropy_rl}
+
+% \paragraph{Why entropy?}
+% For a generative model, each next-token distribution
+% $p_{\boldsymbol{\theta}}(\cdot\mid y_{<t},x)$
+% encodes the model’s belief.
+% Its \emph{token entropy}
+% $\mathcal{H}\!\bigl(p\bigr)=-\sum_i p_i\log p_i$
+% is therefore a proxy for certainty:
+% low entropy ($\approx$~peaked soft-max) signals confidence,
+% whereas high entropy indicates doubt.
+% Empirically, in-distribution (ID) prompts yield
+% sharp, low-entropy logits,
+% while out-of-distribution (OOD) prompts inflate entropy because the
+% model lacks a suitable trajectory in its training manifold.
+
+% We quantify this uncertainty using the
+% \textbf{mean sequence entropy}:
+% \vspace{-\baselineskip} % Reduce space after the table
+
+% \begin{equation}
+% H_{\tau}(x) = \frac{1}{T} \sum_{t=1}^{T} \mathcal{H}\bigl[p_{\tau}(y_t \mid y_{<t}, x)\bigr],
+% \label{eq:entropy}
+% \end{equation}
+% \vspace{-\baselineskip} % Reduce space after the table
+
+% where $T$ is the output length and $\mathcal{H}[p]$ denotes token-level entropy.
+% % For batched training, we may also compute a
+% % \textbf{mean batch entropy}:
+
+% % \begin{equation}
+% % \bar{H}_\tau = \frac{1}{B} \sum_{i=1}^{B} H_{\tau}(x^{(i)}),
+% % \label{eq:batch-entropy}
+% % \end{equation}
+
+% % where $B$ is the batch size and $x^{(i)}$ denotes the $i$th input.
+% These entropy values are used in our reward design (Eq.~\ref{eq:rid}--\ref{eq:rood}) for calibration.
+
+
+% \paragraph{Temperature as a control knob.}
+% Instead of hard-coding entropy,
+% we attach a small \emph{temperature head}
+% $g_{\boldsymbol{\phi}}$ that predicts
+% \begin{equation}
+%   \tau(x)=\tau_{\min}+(\tau_{\max}-\tau_{\min})
+%           \, \sigma\!\bigl(g_{\boldsymbol{\phi}}(\mathbf{h})\bigr),
+%   \label{eq:tau_head}
+% \end{equation}
+% where $\mathbf{h}$ is the pooled encoder state and
+% $\sigma$ is the logistic function.
+% Dividing logits by $\tau$ rescales the soft-max:
+% $\tau\!\downarrow$ sharpens the distribution,
+% $\tau\!\uparrow$ flattens it,
+% giving the policy a differentiable lever to \emph{induce} entropy when
+% encountering OOD inputs.
+
+% % Add image in the right column
+% % \begin{figure}[h]
+% %     \centering
+% %     \includegraphics[width=\columnwidth]{figures/entropy_aware_rl.png}
+% %     \caption{Your image caption here}
+% %     \label{fig:}
+% % \end{figure}
+
+% % Start your section (this will also be in the right column)
+
+% \paragraph{Policy–gradient framework.}
+% During post-training, we treat
+% $(\tau,y_1,\ldots,y_T)$ as the joint action
+% sampled from the policy
+% $\pi_{\boldsymbol{\theta},\boldsymbol{\phi}}(y,\tau \mid x)$,
+% and optimize via policy gradient using a self-critical
+% sequence-training objective \cite{rennie2017self}.
+% We shape the reward $R(x,y)$ based on whether
+% the input $x$ is in-distribution (ID) or out-of-distribution (OOD),
+% as indicated by a binary gate $\operatorname{ood}(x)\in\{0,1\}$ derived
+% from the distance-aware phase.
+
+% Let $Q(x,y)$ be a task-specific quality metric
+% (e.g., BLEU for ID prompts), and let $H_{\tau}(x)$ be the
+% \textbf{mean sequence entropy} from Eq.~\eqref{eq:entropy},
+% which captures model uncertainty at the sequence level.
+% We define the rewards as:
+
+% \begin{align}
+% \textbf{ID reward:}\quad
+% R_{\text{id}}
+%   &= \lambda_q\,Q(x,y)
+%      -\lambda_c\,H_{\tau}(x),
+%   \label{eq:rid} \\[6pt]
+% \textbf{OOD reward:}\quad
+% R_{\text{ood}}
+%   &= \lambda_e\bigl[H_{\tau}(x)-H_0\bigr],
+%   \label{eq:rood}
+% \end{align}
+
+% The overall reward is:
+
+% \[
+% R(x,y) =
+% \begin{cases}
+%   R_{\text{id}} & \text{if } \operatorname{ood}(x)=0, \\
+%   R_{\text{ood}} & \text{if } \operatorname{ood}(x)=1.
+% \end{cases}
+% \]
+
+% Following the self-critical paradigm, we compute
+% a baseline reward $R_{\text{greedy}}(x)$ using
+% a greedy decode with $\tau=\tau_{\min}$,
+% which tends to produce low-entropy outputs and serves
+% as a stable reference, particularly for OOD inputs.
+% The advantage is then:
+
+% \begin{equation}
+% A(x,y) = R(x,y) - R_{\text{greedy}}(x),
+% \label{eq:advantage}
+% \end{equation}
+
+% and we optimize the expected reward via:
+
+% \begin{equation}
+% \begin{split}
+% \nabla_{\theta,\phi} J =
+% \mathbb{E}_{%
+%   x\sim\mathcal{D},\,
+%   (y,\tau)\sim\pi}
+% \Bigl[
+%   A(x,y)\,
+%   \nabla\log
+%   \pi_{\theta,\phi}(y,\tau\mid x)
+% \Bigr].
+% \end{split}
+% \label{eq:pg}
+% \end{equation}
+
+% To stabilize training, we first freeze
+% decoder parameters $\boldsymbol{\theta}$ and
+% update only the temperature head $\boldsymbol{\phi}$ for $K$ steps.
+% We then jointly fine-tune both components using a $10{\times}$ smaller
+% learning rate on $\boldsymbol{\theta}$.
+
+% \paragraph{Fallback generation.}
+% For critical applications we further
+% \emph{force} the model to emit a canonical refusal string
+% $\langle\texttt{REFUSE}\rangle$ on OOD inputs.
+% Let $\mathbb{1}_{\text{refuse}}(y)$ be \(1\)
+% if the output sequence begins with this token, else \(0\).
+% The reward now couples entropy with correctness of refusal:
+
+% \begin{equation}
+% R_{\text{ood-refuse}}
+%   = \lambda_r\,\mathbb{1}_{\text{refuse}}(y)
+%     \;+\;\lambda_e\bigl[H_{\tau}(x)-H_0\bigr].
+%   \label{eq:roodref}
+% \end{equation}
+
+% \paragraph{Overall objective.}
+% In practice, we sample mixed mini-batches and apply:
+
+% \begin{equation}
+% \begin{split}
+% R(x,y) =\;&
+%   (1 - \operatorname{ood})\, R_{\text{id}} \\
+%   &+ \operatorname{ood} \bigl[
+%       \beta\, R_{\text{ood}} +
+%       (1 - \beta)\, R_{\text{ood-refuse}}
+%   \bigr] \\
+%   &- \lambda_{\text{KL}}\,
+%    \mathrm{KL}\bigl[
+%      \pi_{\boldsymbol{\theta},\tau}\,\|\,\pi_{\boldsymbol{\theta_0}}
+%    \bigr],
+% \end{split}
+% \label{eq:overall-objective}
+% \end{equation}
+
+% where $\beta \in [0,1]$ interpolates between free-entropy and
+% forced-refusal training.
+% Gradients follow the policy-gradient estimator in
+% Eq.~\eqref{eq:pg}.
+
+% After convergence, the sole overhead at inference time is the
+% $\sim$0.5\% parameter temperature head,
+% yet the model exhibits
+% \textit{\textbf{selective generation}}:
+% sharp, high-confidence answers on ID queries and a graceful
+% $\langle\texttt{REFUSE}\rangle$ with flat probabilities when facing OOD.
+\subsection{Entropy-Aware Reinforcement Calibration for OOD Detection}
+\label{sec:entropy_rl}
+
+\paragraph{Motivation: Entropy as an uncertainty signal.}
+A fundamental challenge in neural text generation is distinguishing between confident, well-grounded predictions and uncertain outputs that may indicate out-of-distribution (OOD) inputs. For a generative model with parameters $\boldsymbol{\theta}$, each next-token distribution $p_{\boldsymbol{\theta}}(\cdot\mid y_{<t},x)$ encodes the model's predictive confidence. The token-level entropy $\mathcal{H}(p) = -\sum_i p_i\log p_i$ serves as a natural proxy for this uncertainty: low entropy corresponds to peaked distributions (high confidence), while high entropy indicates uniform or multimodal distributions (uncertainty).
+
+Prior work has observed that in-distribution (ID) prompts typically yield sharp, low-entropy token distributions, whereas OOD prompts tend to produce higher entropy as the model lacks clear guidance from its training distribution~\cite{hendrycks2017a}. We leverage this observation to develop a reinforcement learning framework that explicitly calibrates entropy based on input distributional properties.
+
+\paragraph{Sequence-level entropy quantification.}
+Rather than operating on individual tokens, we aggregate uncertainty across the entire generated sequence using the \textbf{mean sequence entropy}:
+
+\begin{equation}
+H_{\tau}(x) = \frac{1}{T} \sum_{t=1}^{T} \mathcal{H}\bigl[p_{\tau}(y_t \mid y_{<t}, x)\bigr],
+\label{eq:entropy}
+\end{equation}
+
+where $T$ is the sequence length, $x$ is the input, and $\tau$ is a learnable temperature parameter (described below). This sequence-level aggregation provides a more stable uncertainty estimate than individual token entropies, which can be noisy.
+
+\paragraph{Learnable temperature control.}
+Traditional approaches fix the softmax temperature, limiting the model's ability to adaptively modulate its confidence. Instead, we introduce a lightweight \emph{temperature prediction head} $g_{\boldsymbol{\phi}}$ that dynamically adjusts the temperature based on input characteristics:
+
+\begin{equation}
+  \tau(x) = \tau_{\min} + (\tau_{\max} - \tau_{\min}) \sigma\bigl(g_{\boldsymbol{\phi}}(\mathbf{h})\bigr),
+  \label{eq:tau_head}
+\end{equation}
+
+where $\mathbf{h}$ represents the pooled encoder representation of input $x$, and $\sigma$ denotes the sigmoid function. The predicted temperature $\tau(x)$ rescales the logits before softmax: lower values ($\tau \downarrow$) sharpen distributions, while higher values ($\tau \uparrow$) flatten them. This provides the model with a differentiable mechanism to increase entropy when encountering potentially OOD inputs.
+
+\paragraph{Reward design for calibrated generation.}
+We formulate the calibration objective as a reinforcement learning problem, treating the temperature $\tau$ and generated tokens $(y_1, \ldots, y_T)$ as joint actions sampled from policy $\pi_{\boldsymbol{\theta},\boldsymbol{\phi}}(y,\tau \mid x)$. The reward structure explicitly differentiates between ID and OOD inputs using a binary indicator $\operatorname{ood}(x) \in \{0,1\}$ derived from the fine tuning data.
+
+For ID inputs, we optimize for both task performance and confidence:
+\begin{align}
+R_{\text{id}} &= \lambda_q Q(x,y) - \lambda_c H_{\tau}(x),
+\label{eq:rid}
+\end{align}
+where $Q(x,y)$ represents a task-specific quality metric (e.g., BLEU, ROUGE) and the entropy term $H_{\tau}(x)$ encourages confident, low-entropy generation.
+
+For OOD inputs, we instead reward higher entropy to signal uncertainty:
+\begin{align}
+R_{\text{ood}} &= \lambda_e \bigl[H_{\tau}(x) - H_0\bigr],
+\label{eq:rood}
+\end{align}
+where $H_0$ is a threshold entropy value that encourages the model to produce sufficiently uncertain outputs for OOD cases.
+
+\paragraph{Self-critical training with entropy baselines.}
+Following the self-critical sequence training paradigm~\cite{rennie2017self}, we compute advantage estimates using a greedy baseline. For each input $x$, we generate a baseline sequence using greedy decoding with $\tau = \tau_{\min}$, yielding baseline reward $R_{\text{greedy}}(x)$. The advantage function becomes:
+
+\begin{equation}
+A(x,y) = R(x,y) - R_{\text{greedy}}(x),
+\label{eq:advantage}
+\end{equation}
+
+This baseline choice is particularly effective for OOD inputs, as greedy low-temperature decoding consistently produces low-entropy outputs, providing a stable reference point for the entropy-based reward.
+
+We optimize model parameters using the REINFORCE~\cite{10.1007/BF00992696} algorithm, which updates the policy to favor action pairs $(y,\tau)$ with higher advantage $A(x,y)$ while penalizing divergence from the original policy using a KL term. This encourages the model to generate low-entropy outputs for in-distribution (ID) inputs, high-entropy outputs for out-of-distribution (OOD) inputs, and to select appropriate temperature values accordingly. The \emph{policy gradient}\cite{NIPS1999_464d828b} objective is defined in  Appendix~\ref{app:policy_gradient} 
+
+
+\paragraph{Training procedure and stability.}
+To ensure training stability, we employ a two-phase optimization strategy. Initially, we freeze the encoder and decoder parameters $\boldsymbol{\theta}$ and update only the temperature head $\boldsymbol{\phi}$ for $K$ steps, allowing it to learn appropriate temperature predictions. Subsequently, we jointly fine-tune both components, applying a reduced learning rate ($10\times$ smaller) to the pre-trained decoder parameters to prevent catastrophic forgetting.
+
+\paragraph{Explicit refusal for critical applications.}
+For safety-critical applications requiring explicit uncertainty indication, we extend the framework to generate a canonical refusal token $\langle\texttt{REFUSE}\rangle$ for OOD inputs. We define an indicator function $\mathbb{1}_{\text{refuse}}(y)$ that equals 1 if the output begins with this token, and modify the OOD reward to:
+
+\begin{equation}
+R_{\text{ood-refuse}} = \lambda_r \mathbb{1}_{\text{refuse}}(y) + \lambda_e \bigl[H_{\tau}(x) - H_0\bigr].
+\label{eq:roodref}
+\end{equation}
+
+\paragraph{Complete training objective.}
+In practice, we sample mixed mini-batches containing both ID and OOD examples, applying the composite reward:
+
+\begin{equation}
+\begin{split}
+R(x,y) = &(1 - \operatorname{ood}(x)) R_{\text{id}} \\
+&+ \operatorname{ood}(x) \bigl[ \beta R_{\text{ood}} + (1 - \beta) R_{\text{ood-refuse}} \bigr],
+\end{split}
+\label{eq:overall-objective}
+\end{equation}
+
+where $\beta \in [0,1]$ interpolates between entropy-based and explicit refusal training. The KL divergence penalty to prevent drift from the original model is incorporated directly into the policy gradient objective (Equation~\ref{eq:pg}) rather than the reward function.
+
+The resulting approach achieves \textbf{selective generation}: the model produces confident, low-entropy outputs for ID queries while gracefully handling OOD inputs through either high-entropy generation or explicit refusal, with minimal computational overhead (∼0.5\\% additional parameters) at inference time.
+
+
+
+% Let $f_{\text{enc}}(x)\in\mathbb{R}^{d}$ be the mean-pooled encoder
+% representation of query~$x$, and
+% $g_{\text{dec}}(x,y)\in\mathbb{R}^{d}$ the
+% final-layer decoder state after generating~$y$.
+% For each component $k=1,\dots,K$ of a Gaussian-mixture model (GMM)
+% fitted on the \emph{training} embeddings we have mean
+% $\boldsymbol{\mu}_k$ and covariance $\boldsymbol{\Sigma}_k$.
+% The squared Mahalanobis distance
+% \begin{equation}
+% d_k(z)
+%  = (z-\boldsymbol{\mu}_k)^\top \boldsymbol{\Sigma}_k^{-1}(z-\boldsymbol{\mu}_k)
+% \end{equation}
+% measures how far a test embedding $z$ lies from a high-density region.
+% Because encoder and decoder states are trained jointly, large
+% $d_k(z)$ correlates \emph{empirically} with low likelihood and high
+% entropy on unseen domains (Sec.~\ref{ssec:entropy-gap}).  This makes
+% Mahalanobis distance a natural proxy for ``in-distribution proximity.''
+
+% %-------------------------------------------------
+% \subsection{Reinforcement-Learning Formulation}
+% \label{ssec:rl-formulation}
+
+% \paragraph{State.}
+% At time step~$t$ the state is
+% $s_t = (x, y_{<t})$—the input query and the
+% decoder prefix.
+
+% \paragraph{Action.}
+% We sample a \emph{joint} action
+% \(
+% a_t = (y_t, \tau_t)
+% \)
+% consisting of the next token $y_t$ and an optional temperature
+% $\tau_t\!\in\![\tau_{\min},\tau_{\max}]$ that rescales all subsequent
+% logits.\footnote{In the ablations we also report a
+% ``token-only'' variant without $\tau_t$.}
+
+% \paragraph{Policy.}
+% The policy $\pi_{\theta,\phi}(y_t,\tau_t\mid s_t)$
+% shares the original LM weights~$\theta$ and adds a small
+% temperature head~$\phi$.
+
+% %-------------------------------------------------
+% \subsection{Distance-Aware Reward Shaping}
+% \label{ssec:reward}
+
+% After completing the sequence we compute
+% \begin{align}
+% d_{\min}(x,y) &= 
+%       \min_{k}\! \bigl\{
+%             d_k\bigl(f_{\text{enc}}(x)\bigr),
+%             d_k\bigl(g_{\text{dec}}(x,y)\bigr)
+%       \bigr\}, \\[2pt]
+% R(x,y) &= q(y)
+%       - \lambda_d\,[d_{\min}(x,y)-\tau_d]_+
+%       - \lambda_e\,[\mathcal{H}(y)-\tau_e]_+,
+% \end{align}
+% where $q(y)$ is the task-specific quality
+% metric,\footnote{Edit distance for spell correction, span F\textsubscript{1}
+% for tagging, \ldots}  
+% $\mathcal{H}(y)$ is sequence entropy, and
+% $\tau_d,\tau_e$ are in-distribution thresholds.
+% The advantage signal $A_t = R - b(x)$ is fed into a PPO
+% update; only the adapter and temperature-head parameters~$\phi$ are
+% unfrozen for the first $K$ epochs, after which $\theta$ and $\phi$ are
+% jointly fine-tuned with a $10\times$ smaller learning rate.
+
+% %-------------------------------------------------
+% \subsection{Anchor–Target GMMs (Double-DQN Stabilisation)}
+% \label{ssec:double-dqn}
+
+% Directly recomputing the GMM after every PPO mini-batch makes the
+% reward non-stationary.  We borrow the target-network trick from
+% Double-DQN:
+
+% \begin{itemize}[nosep,leftmargin=1.5em]
+% \item \textbf{Anchor GMM} $\mathcal{G}_{\!\mathrm{A}}$  
+%       — fitted once on the initial embeddings; never updated.
+% \item \textbf{Target GMM} $\mathcal{G}_{\!\mathrm{T}}$  
+%       — refreshed every $K$ RL epochs by re-estimating
+%       $\bigl\{\boldsymbol{\mu}_k,\boldsymbol{\Sigma}_k\bigr\}_{k=1}^K$
+%       on the \emph{accepted} roll-outs.
+% \end{itemize}
+
+% The distance term uses
+% $d_{\min} = \min\!\bigl(d_{\mathcal{G}_{\!\mathrm{A}}},
+%                          d_{\mathcal{G}_{\!\mathrm{T}}}\bigr)$,
+% preventing the policy from ``cheating'' by drifting embeddings and
+% GMM simultaneously.
+
+% %-------------------------------------------------
+% \subsection{Incremental Covariance Refresh}
+% \label{ssec:cov-update}
+
+% Between full target refreshes we keep a streaming exponential-moving
+% average (EMA) of the first- and second-order moments:
+% \begin{align}
+% \boldsymbol{\mu}_{t+1} &\leftarrow
+%       \alpha\boldsymbol{\mu}_t + (1-\alpha)\,z_t,\\
+% \boldsymbol{\Sigma}_{t+1} &\leftarrow
+%       \alpha\boldsymbol{\Sigma}_t
+%       + (1-\alpha)\,(z_t-\boldsymbol{\mu}_{t+1})(z_t-\boldsymbol{\mu}_{t+1})^\top .
+% \end{align}
+% The rank-one update costs $O(d^2)$ and adds $<$5\,\% GPU time.
+\subsection{Distance-Aware Reinforcement Calibration (DARL)}
+\label{sec:distance_aware_rl}
+
+\begin{figure*}[t]
+  \centering
+  \includegraphics[width=\textwidth]{paper/fig_darl_concept.pdf}
+  \caption{High-level concept of Distance-Aware RL (DARL). (a) A Gaussian-mixture
+  manifold is fit over in-distribution embeddings as a frozen \emph{anchor} $G_A$ and an
+  EMA/$K_{\text{sync}}$-refreshed \emph{target} $G_T$; the reward pulls ID embeddings toward
+  the manifold (small $d_{\min}$) and pushes OOD embeddings away (large $d_{\min}$).
+  (b) The RL loop: the policy samples a generation, embeds it, scores
+  $d_{\min}=\min(d_{G_A},d_{G_T})$, shapes the reward, and updates the policy
+  (self-critical), turning OOD \emph{detection} into in-model \emph{calibration}.}
+  \label{fig:darl-concept}
+\end{figure*}
+
+\paragraph{The Intuition: From Static Detection to Dynamic Learning.}
+Traditional out-of-distribution (OOD) detection methods treat the problem as a binary classification task---detecting whether an input deviates from the training distribution. However, this paradigm has a fundamental limitation: it assumes the model's internal representations remain fixed after training. For short-text inputs, where new intents, entities, and phrasings appear continuously, this static approach becomes increasingly inadequate.
+
+The key insight driving our approach stems from recent work by \citet{ren2023ood_selective_generation}, who demonstrated that Mahalanobis distance provides superior OOD detection for conditional language models compared to simple Euclidean metrics. They fit Gaussians to encoder and decoder embeddings from training data and use these as reference distributions for OOD scoring. While effective, their method suffers from two critical limitations: (1) the reference distributions are frozen post-training, preventing adaptation to new data patterns, and (2) the approach only flags OOD examples without improving the model's calibration on such inputs.
+
+We propose a fundamentally different paradigm: instead of treating OOD detection as a separate module, we integrate distance-based awareness directly into the model's learning objective through reinforcement learning. This transforms the static detection problem into a dynamic calibration process, where the model learns to produce well-calibrated outputs across the entire input distribution.
+
+\paragraph{Why Mahalanobis Distance Captures Embedding Structure.}
+Sub-word token embeddings in modern language models exhibit two critical properties that make Euclidean distance inadequate for OOD detection. First, these embeddings are highly anisotropic---the variance along different dimensions can differ by orders of magnitude. Second, strong cross-dimensional correlations exist, creating complex geometric structures in the embedding space.
+
+The Mahalanobis distance addresses both issues by incorporating the full covariance structure:
+\begin{equation}
+d(z) = (z - \boldsymbol{\mu})^{\!\top}\boldsymbol{\Sigma}^{-1}(z - \boldsymbol{\mu})
+\end{equation}
+This metric effectively ``whitens'' the embedding space, normalizing for both variance differences and correlations. The result is markedly sharper separation between in-distribution (ID) and out-of-distribution examples---a property we leverage for reward shaping.
+
+\paragraph{From Single Gaussian to Mixture Models: Capturing Multi-Modal Manifolds.}
+Our training corpus spans diverse content types: \textit{music tracks}, \textit{artist names}, \textit{podcasts}, and \textit{multilingual queries}. This diversity creates a multi-modal manifold that cannot be adequately captured by a single Gaussian distribution. We therefore model the training data using a $K$-component Gaussian Mixture Model (GMM):
+
+\begin{align}
+p(z) &= \sum_{k=1}^{K} w_k \mathcal{N}\!\bigl(z\mid\boldsymbol{\mu}_k,\boldsymbol{\Sigma}_k\bigr), \label{eq:mixture} \\
+d_{\min}(z) &= \min_k d_k(z). \label{eq:dmin}
+\end{align}
+
+The minimum distance across all components provides a more nuanced OOD score, accommodating the natural clustering in our multi-domain data.
+
+\paragraph{The Challenge: Dynamic Representations and Non-Stationary Rewards.}
+Integrating distance-based rewards into reinforcement learning introduces a fundamental challenge: as the policy evolves during training, the embedding distributions change. This creates a moving target problem---the very manifolds we use to compute rewards are shifting as the model parameters update.
+
+Drawing inspiration from Double-DQN's target network stabilization, we maintain two parallel GMMs:
+\begin{itemize}
+\item \textbf{Anchor GMM ($\mathcal{G}_{\!\mathrm{A}}$):} A frozen reference fitted to the original training data
+\item \textbf{Target GMM ($\mathcal{G}_{\!\mathrm{T}}$):} An evolving copy that tracks the current policy's embedding distribution
+\end{itemize}
+
+This dual-manifold approach serves two purposes: (1) it provides stability by anchoring rewards to the original training distribution, and (2) it allows gradual adaptation to the policy's evolving representations through periodic synchronization.
+
+\paragraph{Distance as Contrastive Reward: Shaping Calibrated Representations.}
+Our distance-based reward functions as an implicit contrastive learning mechanism. By penalizing large distances from the training manifold, we encourage the model to:
+\begin{itemize}
+\item \textbf{Pull in-distribution embeddings closer} to the training data manifold, improving confidence calibration
+\item \textbf{Push out-of-distribution embeddings farther away}, enabling better uncertainty quantification
+\end{itemize}
+
+This reward shaping naturally connects to the model's intrinsic uncertainty: embeddings far from the training manifold correspond to inputs where the model should express higher entropy (lower confidence). The mathematical relationship emerges from our penalty term:
+\begin{equation}
+\Delta \mathbb{E}[\,\ell(y)\mid d_{\min}\!>\!\tau_d\,] \;\ge\; \lambda_d\,\Delta \mathbb{E}\bigl[d_{\min}\bigr]
+\label{eq:entropy_gap}
+\end{equation}
+This inequality shows that penalizing large distances necessarily increases expected log-likelihood (reduces confidence) on OOD points, while encouraging lower entropy on ID examples.
+
+\paragraph{The DARL Algorithm: Putting It All Together.}
+\begin{algorithm}[t]
+\caption{Distance-Aware RL Calibration (DARL)}
+\label{alg:darl}
+\begin{algorithmic}[1]
+\Require Pre-trained generator $\pi_\theta$, training set $\mathcal{D}$, \#components $K$, quality metric $q(\cdot)$, penalties $\lambda_d,\lambda_e$, GMM refresh interval $K_{\text{sync}}$
+\State \textbf{Initialize anchor GMM:} $\mathcal{G}_{\!\mathrm{A}}\leftarrow$ GMM$\bigl(\{f_{\text{enc}}(x),g_{\text{dec}}(x,y)\}_{(x,y)\in\mathcal{D}}, K\bigr)$
+\State \textbf{Initialize target GMM:} $\mathcal{G}_{\!\mathrm{T}}\gets\mathcal{G}_{\!\mathrm{A}}$
+\For{epoch $e=1,2,\ldots$}
+  \For{\textbf{each} mini-batch of queries $x$}
+    \State \textbf{Sample joint action:} $(y,\tau)\sim\pi_{\theta,\phi}(\cdot\mid x)$
+    \State \textbf{Compute dual distance:} $d_{\min}\gets\min\bigl(d_{\mathcal{G}_{\!\mathrm{A}}},\,d_{\mathcal{G}_{\!\mathrm{T}}}\bigr)$
+    \State \textbf{Shape reward:} $R \gets q(y) - \lambda_d[d_{\min}-\tau_d]_+ - \lambda_e[\mathcal{H}(y)-\tau_e]_+$
+    \State \textbf{Update policy:} Update $\phi$ (\& $\theta$ after warm-up) with PPO using reward $R$
+  \EndFor
+  \If{$e \bmod K_{\text{sync}}=0$} \Comment{Double-DQN style synchronization}
+    \State \textbf{Sync target:} Re-fit $\mathcal{G}_{\!\mathrm{T}}$ on \emph{accepted} roll-outs
+  \EndIf
+\EndFor
+\State \textbf{Deploy:} Compute $d_{\min}$, apply isotonic regression, selectively generate or abstain
+\end{algorithmic}
+\end{algorithm}
+
+The algorithm implements several key innovations:
+\begin{itemize}
+\item \textbf{Joint action space:} The policy learns both content generation ($y$) and confidence thresholds ($\tau$)
+\item \textbf{Dual-manifold reward:} Distance computed against both anchor and evolving target manifolds  
+\item \textbf{Streaming updates:} Between synchronizations, exponential moving averages track gradual distribution drift with computational cost $O(d^2)$ per batch, adding less than 5\% GPU overhead
+\item \textbf{Selective generation:} At inference, the model can abstain from generation when distance exceeds learned thresholds
+\end{itemize}
+
+\paragraph{Streaming Covariance Updates.}
+Between hard synchronizations, we track gradual drift with exponential moving average (EMA) updates: $\boldsymbol{\mu}_{t+1} = \alpha\boldsymbol{\mu}_t + (1-\alpha)z_t$, with an analogous rank-one update for $\boldsymbol{\Sigma}_{t+1}$. This maintains computational efficiency while allowing the target manifold to evolve smoothly with the policy.
+
+This framework transforms OOD detection from a static post-hoc process into an integral part of the model's learning dynamics, resulting in inherently better-calibrated predictions across diverse input distributions. Empirically, we observe a Spearman correlation $\rho \approx 0.7$ between $d_{\min}$ and perplexity on held-out domains (Section~\ref{sec:results}), confirming that Mahalanobis-based shaping steers the generator toward appropriate confidence levels on OOD inputs.    
+
+
+\input{paper/evaluation.tex}
+
+\iffalse  % ===== EMNLP template boilerplate removed in the short-text-OOD reframe =====
+\section{Evaluation}
+
+\subsection{Tables and figures}
+
+See Table~\ref{tab:accents} for an example of a table and its caption.
+\textbf{Do not override the default caption sizes.}
+
+\subsection{Hyperlinks}
+
+Users of older versions of \LaTeX{} may encounter the following error during compilation: 
+\begin{quote}
+\tt\verb|\pdfendlink| ended up in different nesting level than \verb|\pdfstartlink|.
+\end{quote}
+This happens when pdf\LaTeX{} is used and a citation splits across a page boundary. The best way to fix this is to upgrade \LaTeX{} to 2018-12-01 or later.
+
+\subsection{Citations}
+
+
+
+Table~\ref{citation-guide} shows the syntax supported by the style files.
+We encourage you to use the natbib styles.
+You can use the command \verb|\citet| (cite in text) to get ``author (year)'' citations, like this citation to a paper by \citet{Gusfield:97}.
+You can use the command \verb|\citep| (cite in parentheses) to get ``(author, year)'' citations \citep{Gusfield:97}.
+You can use the command \verb|\citealp| (alternative cite without parentheses) to get ``author, year'' citations, which is useful for using citations within parentheses (e.g. \citealp{Gusfield:97}).
+
+\subsection{References}
+
+\nocite{Ando2005,borschinger-johnson-2011-particle,andrew2007scalable,rasooli-tetrault-2015,goodman-etal-2016-noise,harper-2014-learning}
+
+The \LaTeX{} and Bib\TeX{} style files provided roughly follow the American Psychological Association format.
+If your own bib file is named \texttt{custom.bib}, then placing the following before any appendices in your \LaTeX{} file will generate the references section for you:
+\begin{quote}
+\begin{verbatim}
+\bibliographystyle{acl_natbib}
+\bibliography{custom}
+\end{verbatim}
+\end{quote}
+You can obtain the complete ACL Anthology as a Bib\TeX{} file from \url{https://aclweb.org/anthology/anthology.bib.gz}.
+To include both the Anthology and your own .bib file, use the following instead of the above.
+\begin{quote}
+\begin{verbatim}
+\bibliographystyle{acl_natbib}
+\bibliography{anthology,custom}
+\end{verbatim}
+\end{quote}
+Please see Section~\ref{sec:bibtex} for information on preparing Bib\TeX{} files.
+
+\subsection{Appendices}
+
+Use \verb|\appendix| before any appendix section to switch the section numbering over to letters. See Appendix~\ref{sec:appendix} for an example.
+
+\section{Bib\TeX{} Files}
+\label{sec:bibtex}
+
+Unicode cannot be used in Bib\TeX{} entries, and some ways of typing special characters can disrupt Bib\TeX's alphabetization. The recommended way of typing special characters is shown in Table~\ref{tab:accents}.
+
+Please ensure that Bib\TeX{} records contain DOIs or URLs when possible, and for all the ACL materials that you reference.
+Use the \verb|doi| field for DOIs and the \verb|url| field for URLs.
+If a Bib\TeX{} entry has a URL or DOI field, the paper title in the references section will appear as a hyperlink to the paper, using the hyperref \LaTeX{} package.
+
+\fi  % ===== end removed template boilerplate =====
+
+\section*{Limitations}
+Our study is limited to \textbf{English short text} framed as intent/label generation
+(CLINC150, Banking77, with TREC/SST-2/ATIS as OOD); we do not evaluate long-form
+generation or other languages, and behavior on morphologically richer languages is
+untested. We focus on \textbf{small models} ($\leq$1.5B parameters). Models up to $\sim$1.1B fit
+full fine-tuning on a single 24\,GB GPU; the 1.5B OLMo-2 model required 8-bit paged-Adam
+SFT and bf16 RL to fit, and still-larger models (e.g.\ Qwen2.5-1.5B without 8-bit
+optimization) require parameter-efficient or multi-GPU training and are left to future work. The RL post-training is \textbf{stochastic} (sampling-based
+self-critical updates), which is why we report $\geq$3 seeds and observe non-trivial
+seed variance on some small models (e.g.\ SmolLM2-360M). Both calibrators require
+\textbf{OOD-labeled supervision at training time} to define the ID/OOD reward split.
+Finally, neither method dominates universally: the calibrators are
+\emph{architecture-complementary} (distance for encoder--decoder, entropy for
+decoder-only), so a deployment must pick the appropriate calibrator for its backbone.
+
+\section*{Ethics Statement}
+Scientific work published at EMNLP 2023 must comply with the \href{https://www.aclweb.org/portal/content/acl-code-ethics}{ACL Ethics Policy}. We encourage all authors to include an explicit ethics statement on the broader impact of the work, or other ethical considerations after the conclusion but before the references. The ethics statement will not count toward the page limit (8 pages for long, 4 pages for short papers).
+
+\section*{Acknowledgements}
+This document has been adapted by Yue Zhang, Ryan Cotterell and Lea Frermann from the style files used for earlier ACL and NAACL proceedings, including those for 
+ACL 2020 by Steven Bethard, Ryan Cotterell and Rui Yan,
+ACL 2019 by Douwe Kiela and Ivan Vuli\'{c},
+NAACL 2019 by Stephanie Lukin and Alla Roskovskaya, 
+ACL 2018 by Shay Cohen, Kevin Gimpel, and Wei Lu, 
+NAACL 2018 by Margaret Mitchell and Stephanie Lukin,
+Bib\TeX{} suggestions for (NA)ACL 2017/2018 from Jason Eisner,
+ACL 2017 by Dan Gildea and Min-Yen Kan, NAACL 2017 by Margaret Mitchell, 
+ACL 2012 by Maggie Li and Michael White, 
+ACL 2010 by Jing-Shin Chang and Philipp Koehn, 
+ACL 2008 by Johanna D. Moore, Simone Teufel, James Allan, and Sadaoki Furui, 
+ACL 2005 by Hwee Tou Ng and Kemal Oflazer, 
+ACL 2002 by Eugene Charniak and Dekang Lin, 
+and earlier ACL and EACL formats written by several people, including
+John Chen, Henry S. Thompson and Donald Walker.
+Additional elements were taken from the formatting instructions of the \emph{International Joint Conference on Artificial Intelligence} and the \emph{Conference on Computer Vision and Pattern Recognition}.
+
+% Entries for the entire Anthology, followed by custom entries
+\bibliography{anthology,custom}
+\bibliographystyle{acl_natbib}
+
+% \appendix
+
+% \section{Appendix}
+% \label{sec:appendix}
+
+% This is a section in the appendix.
+
+\appendix
+\section*{Appendix}
+\addcontentsline{toc}{section}{Appendix}
+\setcounter{section}{0}
+\renewcommand\thesection{\Alph{section}}
+
+\section{Inference Expected Calibration Error (Inf-ECE)}
+\label{app:inf-ece}
+
+Inference Expected Calibration Error (Inf-ECE) measures how closely a
+model’s \emph{confidence} matches its \emph{actual correctness} at the
+token level.
+
+\paragraph{Bin setup.}  
+All tokens in the evaluation set are sorted by predicted confidence and
+divided into $N$ equal-width bins:
+\begin{itemize}
+  \item $D_n$ – the set of tokens in the $n$-th bin;  
+  \item $|D_n|$ – the number of tokens in $D_n$;  
+  \item $\operatorname{conf}(D_n)$ – the \textbf{average predicted
+        probability} of tokens in $D_n$;  
+  \item $\operatorname{acc}(D_n)$ – the \textbf{accuracy} in $D_n$,
+        i.e., the fraction of tokens already correct and thus requiring
+        no post-edit.
+\end{itemize}
+
+\paragraph{Metric definition.}
+The weighted average gap between confidence and accuracy is
+\begin{equation}
+\begin{aligned}
+\mathrm{Inf\text{-}ECE} \;=\;
+&\sum_{n=1}^{N}
+    \frac{|D_n|}{\displaystyle\sum_{m=1}^{N}|D_m|}
+\\[4pt]
+&\times
+   \bigl|\operatorname{acc}(D_n)\;-\;\operatorname{conf}(D_n)\bigr|.
+\end{aligned}
+\end{equation}
+
+\noindent
+\textbf{Interpretation.}  
+When a model is perfectly calibrated,
+$\operatorname{acc}(D_n)=\operatorname{conf}(D_n)$ for every bin, giving
+$\mathrm{Inf\text{-}ECE}=0$.  Larger Inf-ECE values indicate
+\emph{miscalibration}—typically the over-confidence observed in
+short-text NMT settings—highlighting a mismatch between what the model
+believes and reality
+\citep{wang-etal-2020-inference}.
+
+\section{Mahalanobis OOD Detection for Conditional LMs}
+\label{app:iclr23_ood}
+
+Given a trained encoder–decoder LM, we detect out-of-distribution (OOD)
+examples via distances in embedding space.
+
+\paragraph{Input and output embeddings.}
+Let $\mathbf{h}_i,\mathbf{g}_i\!\in\!\mathbb{R}^{d}$ be the final-layer
+hidden states for input token $x_i$ and output token $y_i$.  We average
+them to obtain
+\begin{equation}
+\begin{aligned}
+\mathbf{z} &= \frac{1}{L}\sum_{i=1}^{L}\mathbf{h}_i, \\[4pt]
+\mathbf{w} &= \frac{1}{T}\sum_{i=1}^{T}\mathbf{g}_i, \\[4pt]
+\mathbf{z},\mathbf{w} &\in \mathbb{R}^{d}.
+\end{aligned}
+\end{equation}
+
+\paragraph{Mahalanobis distance (MD).}
+For a Gaussian $\,\mathcal{N}(\bm{\mu},\Sigma)$ fitted to training
+embeddings,
+\[
+\mathrm{MD}(\mathbf{x};\bm{\mu},\Sigma)=
+(\mathbf{x}-\bm{\mu})^{\mathsf T}\Sigma^{-1}(\mathbf{x}-\bm{\mu}).
+\]
+
+\paragraph{Input/Output MD scores.}
+We fit separate Gaussians to input ($\bm{\mu}_{\!z},\Sigma_{z}$) and
+ground-truth output ($\bm{\mu}_{\!w},\Sigma_{w}$) embeddings and compute
+\[
+\begin{aligned}
+\mathrm{MD}_{\text{in}}(\mathbf{z})
+      &= \mathrm{MD}\bigl(\mathbf{z};\bm{\mu}_{\!z},\Sigma_{z}\bigr),\\[2pt]
+\mathrm{MD}_{\text{out}}(\mathbf{w})
+      &= \mathrm{MD}\bigl(\mathbf{w};\bm{\mu}_{\!w},\Sigma_{w}\bigr).
+\end{aligned}
+\]
+
+\paragraph{Relative Mahalanobis distance (RMD).}
+Following \citet{ren2023ood_selective_generation}, we contrast each MD
+with a \emph{background} Gaussian
+$(\bm{\mu}_{\!z}^{0},\Sigma_{z}^{0})$ or
+$(\bm{\mu}_{\!w}^{\delta},\Sigma_{w}^{\delta})$ fitted on broad
+crawl-based corpora:
+\[
+\begin{aligned}
+\mathrm{RMD}_{\text{in}}(\mathbf{z})
+      &= \mathrm{MD}_{\text{in}}(\mathbf{z})
+         - \mathrm{MD}\bigl(\mathbf{z};\bm{\mu}_{\!z}^{0},\Sigma_{z}^{0}\bigr),\\[2pt]
+\mathrm{RMD}_{\text{out}}(\mathbf{w})
+      &= \mathrm{MD}_{\text{out}}(\mathbf{w})
+         - \mathrm{MD}\bigl(\mathbf{w};\bm{\mu}_{\!w}^{\delta},\Sigma_{w}^{\delta}\bigr).
+\end{aligned}
+\]
+Positive RMD values indicate increasing OOD-ness; negatives imply the
+example is relatively in-domain.
+
+\paragraph{Binary-logit variant.}
+Embeddings from in-domain and background sets can also train a logistic
+regression classifier; its raw logit for the background class serves as
+an alternative OOD score.
+
+Despite strong accuracy, this pipeline is \emph{static}: the Gaussian
+manifold never adapts, and the extra OOD component adds inference
+latency—limitations our reinforcement-based calibrators avoid.
+
+
+\section{Policy Gradient With KL Regularization}
+\label{app:policy_gradient}
+\begin{equation}
+\begin{split}
+\nabla_{\theta,\phi} J
+  &= \mathbb{E}_{x\sim\mathcal{D},\, (y,\tau)\sim\pi}
+     \Bigl[
+         A(x,y)\,\nabla\!\log \pi_{\theta,\phi}(y,\tau\mid x) \\[2pt]
+  &\qquad
+       - \lambda_{\text{KL}}\,
+         \nabla_{\theta,\phi}\,
+         \text{KL}\!\bigl(
+             \pi_{\boldsymbol{\theta},\tau}\;\|\;
+             \pi_{\boldsymbol{\theta_0}}
+         \bigr)
+     \Bigr].
+\end{split}
+\label{eq:pg}
+\end{equation}
+
+\end{document}

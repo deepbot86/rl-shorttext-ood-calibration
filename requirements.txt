@@ -1,0 +1,25 @@
+# Core deep-learning stack — versions pinned to those recorded in every run's
+# pip_freeze.txt snapshot (runs/<exp_id>/pip_freeze.txt) for the paper results.
+# Install torch matching your CUDA build first (see README); the +cu124 wheel below
+# targets CUDA 12.4 on the 8x A10G node used for the paper.
+torch==2.6.0
+transformers==4.45.2
+trl==0.11.4
+peft==0.13.2
+accelerate==0.34.2
+datasets==2.21.0
+evaluate==0.4.3
+tokenizers==0.20.3
+
+# Scientific / metrics / plotting
+numpy==1.26.4
+scipy
+scikit-learn
+pandas
+matplotlib==3.10.8
+seaborn
+
+# Utilities
+PyYAML
+tqdm==4.67.3
+wandb==0.18.7

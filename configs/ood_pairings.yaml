@@ -1,0 +1,63 @@
+# OOD pairings — read by BOTH training (to set is_ood) and evaluation (to score
+# detection), so the protocol cannot silently drift. Drafted from the dataset-prep
+# skill and grounded in tests/probe_datasets.py (median word lengths in comments).
+#
+# Design rules:
+#   * near-OOD = semantic shift, same task/surface form (built-in OOS or held-out
+#     classes). far-OOD = different task entirely.
+#   * far-OOD is LENGTH-MATCHED to ID (all core sets are 5-11 median words) so the
+#     detector can't cheat on length. Lengths: clinc150 7w, banking77 10w,
+#     massive 5w, snips 9w, atis 11w, trec 9w, sst2 7w.
+#   * held-out splits are seed-fixed (intent_split_seed) and recorded per run.
+#
+# NOTE (flagged to user): these pairings are the most reviewer-scrutinized choice.
+# Confirm before launching. Open question: binary SST-2 has no clean held-out-class
+# near-OOD — left far-OOD-only for now (see comment).
+
+# ---------------- Tier 1: headline OOD/calibration table ---------------------
+clinc150:                                       # intent, 150 classes (7w)
+  id: {dataset: clinc_oos, config: plus, intents: in_scope}
+  near_ood: {dataset: clinc_oos, config: plus, intents: oos}   # built-in OOS (id 150)
+  far_ood: [{dataset: trec}, {dataset: sst2}]
+
+banking77:                                      # intent, 77 classes (10w)
+  id: {dataset: banking77, intent_split: head_50}
+  near_ood: {dataset: banking77, intent_split: tail_27}        # held-out 27 intents
+  far_ood: [{dataset: atis}, {dataset: clinc_oos, config: plus, intents: oos}]
+
+massive_en:                                     # intent, 60 classes (5w), multilingual
+  id: {dataset: massive, locale: en-US, intent_split: head_40}
+  near_ood: {dataset: massive, locale: en-US, intent_split: tail_20}  # held-out intents
+  far_ood: [{dataset: massive, locale: de-DE}, {dataset: snips_built_in_intents}]      # cross-lingual + cross-dataset
+
+# ---------------- Tier 3 breadth: appendix generalization table --------------
+atis:                                           # flight-domain intent, 22 string intents (~11w)
+  id: {dataset: atis, intent_split: head}       # frequent intents (>=30 train ex)
+  near_ood: {dataset: atis, intent_split: tail} # held-out rare flight-domain intents
+  far_ood: [{dataset: clinc_oos, config: plus, intents: oos}, {dataset: sst2}]
+
+trec:                                           # question-type, 6 coarse (9w)
+  id: {dataset: trec, intent_split: head_4}
+  near_ood: {dataset: trec, intent_split: tail_2}              # held-out question types
+  far_ood: [{dataset: clinc_oos, config: plus, intents: oos}, {dataset: sst2}]
+
+snips:                                          # intent, 10 classes (9w)
+  id: {dataset: snips_built_in_intents}
+  near_ood: null                                # leave-one-intent-out: TODO loader split
+  far_ood: [{dataset: atis}]
+
+sst2:                                           # sentiment, binary (7w) — ID quality + far-OOD
+  id: {dataset: sst2}
+  near_ood: null                                # binary => no clean held-out-class near-OOD
+  far_ood: [{dataset: trec}, {dataset: clinc_oos, config: plus, intents: oos}]
+
+mrpc_qqp:                                        # paraphrase — legacy continuity
+  id: {dataset: mrpc, label: 1}
+  near_ood: {dataset: qqp, label: 1}
+  far_ood: [{dataset: trec}]
+
+# ---------------- shared settings --------------------------------------------
+intent_split_seed: 42
+# Optional short-to-medium-text robustness sources (median 17-23w, longer than the
+# core; relegate to an appendix length-robustness check, NOT the headline tables):
+#   dair-ai/emotion (split), tweet_eval (emotion|sentiment), financial_phrasebank.

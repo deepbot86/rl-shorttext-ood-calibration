@@ -1,0 +1,385 @@
+% Use this file for citations not found in the ACL Anthology (contained in "anthology.bib").
+
+@inproceedings{lstm_crf,
+  title     = {Bidirectional LSTM-CRF Models for Sequence Tagging},
+  author    = {Huang, Zhiheng and Xu, Wei and Yu, Kai},
+  booktitle = {Proceedings of the 2015 Conference on Empirical Methods in Natural Language Processing},
+  year      = {2015},
+  pages     = {106–116},
+}
+
+@inproceedings{misawa-etal-2017-character,
+    title = "Character-based Bidirectional {LSTM}-{CRF} with words and characters for {J}apanese Named Entity Recognition",
+    author = "Misawa, Shotaro  and
+      Taniguchi, Motoki  and
+      Miura, Yasuhide  and
+      Ohkuma, Tomoko",
+    editor = "Faruqui, Manaal  and
+      Schuetze, Hinrich  and
+      Trancoso, Isabel  and
+      Yaghoobzadeh, Yadollah",
+    booktitle = "Proceedings of the First Workshop on Subword and Character Level Models in {NLP}",
+    month = sep,
+    year = "2017",
+    address = "Copenhagen, Denmark",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/W17-4114/",
+    doi = "10.18653/v1/W17-4114",
+    pages = "97--102",
+    abstract = "Recently, neural models have shown superior performance over conventional models in NER tasks. These models use CNN to extract sub-word information along with RNN to predict a tag for each word. However, these models have been tested almost entirely on English texts. It remains unclear whether they perform similarly in other languages. We worked on Japanese NER using neural models and discovered two obstacles of the state-of-the-art model. First, CNN is unsuitable for extracting Japanese sub-word information. Secondly, a model predicting a tag for each word cannot extract an entity when a part of a word composes an entity. The contributions of this work are (1) verifying the effectiveness of the state-of-the-art NER model for Japanese, (2) proposing a neural model for predicting a tag for each character using word and character information. Experimentally obtained results demonstrate that our model outperforms the state-of-the-art neural English NER model in Japanese."
+}
+
+@article{bert_crf,
+  title     = {Detecting Potential Topics In News Using BERT, CRF and Wikipedia},
+  author    = {Jadhav, Swapnil Ashok},
+  journal   = {arXiv preprint arXiv:2002.11402},
+  year      = {2020},
+  url       = {https://arxiv.org/abs/2002.11402},
+}
+
+@inproceedings{bart-speller,
+author = {Sharma, Siddharth and Yang, Shiyun and Walimbe, Ajinkya and Sharma, Tarun and Delgado, Joaquin},
+title = {Striking the Right Chord: A Comprehensive Approach to Amazon Music Search Spell Correction},
+year = {2024},
+isbn = {9798400704314},
+publisher = {Association for Computing Machinery},
+address = {New York, NY, USA},
+url = {https://doi.org/10.1145/3626772.3661344},
+doi = {10.1145/3626772.3661344},
+abstract = {Music and media search spell correction is distinct as it involves named entities like artist, album and podcast names, keywords from track titles and catchy phrases from lyrics. Users often mix artist names and keywords from track title or lyrics making spell correction highly contextual. Data drift in search queries caused during calendar event days or a newly released music album, brings a unique challenge of quickly adapting to new data points. Scalability of the solution is an essential requirement as the Music catalog is extremely large. In this work, we build a multi-stage framework for spell correction solution for music, media and named entity heavy search engines. We offer contextual spelling suggestions using a generative text transformer model and a mechanism to rapidly adapt to data drift as well as different market needs by using parameter efficient based fine tuning techniques. Furthermore, using a reinforcement learning approach our spell correction system can learn from a user's implicit and explicit feedback in real-time. Some key components of this system are being used in search at Amazon Music and showing significant improvements in customer engagement rate and other relevant metrics.},
+booktitle = {Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval},
+pages = {2940–2944},
+numpages = {5},
+keywords = {bart, lora, neural networks, performance efficient fine tuning, sequence to sequence, spell correction, spellcheck, transformers},
+location = {Washington DC, USA},
+series = {SIGIR '24}
+}
+
+@inproceedings{query-reformulation,
+author = {Agrawal, Sanjay and Merugu, Srujana and Sembium, Vivek},
+title = {Enhancing E-commerce Product Search through Reinforcement Learning-Powered Query Reformulation},
+year = {2023},
+isbn = {9798400701245},
+publisher = {Association for Computing Machinery},
+address = {New York, NY, USA},
+url = {https://doi.org/10.1145/3583780.3615474},
+doi = {10.1145/3583780.3615474},
+abstract = {Query reformulation (QR) is a widely used technique in web and product search. In QR, we map a poorly formed or low coverage user query to a few semantically similar queries that are rich in product coverage, thereby enabling effective targeted searches with less cognitive load on the user. Recent QR approaches based on generative language models are superior to informational retrieval-based methods but exhibit key limitations: (i) generated reformulations often have low lexical diversity and fail to retrieve a large set of relevant products of a wider variety, (ii) the training objective of generative models does not incorporate a our goal of improving product coverage. In this paper, we propose RLQR (Reinforcement Learning for Query Reformulations), for generating high quality diverse reformulations which aim to maximize the product coverage (number of distinct relevant products returned). We evaluate our approach against supervised generative models and strong RL-based methods. Our experiments demonstrate a 28.6\% increase in product coverage compared to a standard generative model, outperforming SOTA benchmarks by a significant margin. We also conduct our experiments on an external Amazon shopping dataset and demonstrate increased product coverage over SOTA algorithms.},
+booktitle = {Proceedings of the 32nd ACM International Conference on Information and Knowledge Management},
+pages = {4488–4494},
+numpages = {7},
+keywords = {e-commerce, natural language generation, product search, query reformulation, reinforcement learning},
+location = {Birmingham, United Kingdom},
+series = {CIKM '23}
+}
+
+@article{JMLR:v21:20-074,
+author = {Raffel, Colin and Shazeer, Noam and Roberts, Adam and Lee, Katherine and Narang, Sharan and Matena, Michael and Zhou, Yanqi and Li, Wei and Liu, Peter J.},
+title = {Exploring the limits of transfer learning with a unified text-to-text transformer},
+year = {2020},
+issue_date = {January 2020},
+publisher = {JMLR.org},
+volume = {21},
+number = {1},
+issn = {1532-4435},
+abstract = {Transfer learning, where a model is first pre-trained on a data-rich task before being fine-tuned on a downstream task, has emerged as a powerful technique in natural language processing (NLP). The effectiveness of transfer learning has given rise to a diversity of approaches, methodology, and practice. In this paper, we explore the landscape of transfer learning techniques for NLP by introducing a unified framework that converts all text-based language problems into a text-to-text format. Our systematic study compares pretraining objectives, architectures, unlabeled data sets, transfer approaches, and other factors on dozens of language understanding tasks. By combining the insights from our exploration with scale and our new "Colossal Clean Crawled Corpus", we achieve state-of-the-art results on many benchmarks covering summarization, question answering, text classification, and more. To facilitate future work on transfer learning for NLP, we release our data set, pre-trained models, and code.},
+journal = {J. Mach. Learn. Res.},
+month = jan,
+articleno = {140},
+numpages = {67},
+keywords = {deep learning, attention based models, multi-task learning, natural language processing, transfer learning}
+}
+
+@article{10.1162/coli_a_00435,
+    author = {Wan, Yu and Yang, Baosong and Wong, Derek Fai and Chao, Lidia Sam and Yao, Liang and Zhang, Haibo and Chen, Boxing},
+    title = {Challenges of Neural Machine Translation for Short Texts},
+    journal = {Computational Linguistics},
+    volume = {48},
+    number = {2},
+    pages = {321-342},
+    year = {2022},
+    month = {06},
+    abstract = {Short texts (STs) present in a variety of scenarios, including query, dialog, and entity names. Most of the exciting studies in neural machine translation (NMT) are focused on tackling open problems concerning long sentences rather than short ones. The intuition behind is that, with respect to human learning and processing, short sequences are generally regarded as easy examples. In this article, we first dispel this speculation via conducting preliminary experiments, showing that the conventional state-of-the-art NMT approach, namely, Transformer (Vaswani et al. 2017), still suffers from over-translation and mistranslation errors over STs. After empirically investigating the rationale behind this, we summarize two challenges in NMT for STs associated with translation error types above, respectively: (1) the imbalanced length distribution in training set intensifies model inference calibration over STs, leading to more over-translation cases on STs; and (2) the lack of contextual information forces NMT to have higher data uncertainty on short sentences, and thus NMT model is troubled by considerable mistranslation errors. Some existing approaches, like balancing data distribution for training (e.g., data upsampling) and complementing contextual information (e.g., introducing translation memory) can alleviate the translation issues in NMT for STs. We encourage researchers to investigate other challenges in NMT for STs, thus reducing ST translation errors and enhancing translation quality.},
+    issn = {0891-2017},
+    doi = {10.1162/coli_a_00435},
+    url = {https://doi.org/10.1162/coli\_a\_00435},
+    eprint = {https://direct.mit.edu/coli/article-pdf/48/2/321/2029089/coli\_a\_00435.pdf},
+}
+
+@inproceedings{ren2023ood_selective_generation,
+  title     = {Out-of-Distribution Detection and Selective Generation for Conditional Language Models},
+  author    = {Ren, Jie and Luo, Jiaming and Zhao, Yao and Krishna, Kundan and Saleh, Mohammad and Lakshminarayanan, Balaji and Liu, Peter J.},
+  booktitle = {International Conference on Learning Representations (ICLR)},
+  year      = {2023},
+  note      = {Spotlight presentation},
+  url       = {https://openreview.net/forum?id=kJUS5nD0vPB},
+}
+
+@inproceedings{gal2016dropout,
+  title     = {Dropout as a Bayesian Approximation: Representing Model Uncertainty in Deep Learning},
+  author    = {Gal, Yarin and Ghahramani, Zoubin},
+  booktitle = {Proceedings of the 33rd International Conference on Machine Learning (ICML 2016)},
+  editor    = {Balcan, Maria Florina and Weinberger, Kilian Q.},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {48},
+  pages     = {1050--1059},
+  year      = {2016},
+  publisher = {PMLR},
+  url       = {https://proceedings.mlr.press/v48/gal16.html}
+}
+
+@inproceedings{dong-etal-2018-confidence,
+  title = "Confidence Modeling for Neural Semantic Parsing",
+  author = "Dong, Li and Quirk, Chris and Lapata, Mirella",
+  editor = "Gurevych, Iryna and Miyao, Yusuke",
+  booktitle = "Proceedings of the 56th Annual Meeting of the Association for Computational Linguistics (Volume 1: Long Papers)",
+  month = jul,
+  year = "2018",
+  address = "Melbourne, Australia",
+  publisher = "Association for Computational Linguistics",
+  pages = "743--753",
+  doi = "10.18653/v1/P18-1069",
+  url = "https://aclanthology.org/P18-1069/"
+}
+
+@article{HAN2023476,
+title = {Entropy regularization methods for parameter space exploration},
+journal = {Information Sciences},
+volume = {622},
+pages = {476-489},
+year = {2023},
+issn = {0020-0255},
+doi = {https://doi.org/10.1016/j.ins.2022.11.099},
+url = {https://www.sciencedirect.com/science/article/pii/S0020025522013901},
+author = {Shuai Han and Wenbo Zhou and Shuai Lü and Sheng Zhu and Xiaoyu Gong},
+keywords = {Reinforcement learning, Entropy regularization, Exploration, Parameter spaces, Deterministic policy gradients},
+abstract = {Entropy regularization is an important approach to improve exploration and enhance policy stability for reinforcement learning. However, in previous study, entropy regularization is applied only to action spaces. In this paper, we apply entropy regularization to parameter spaces. We use learnable noisy layers to parameterize the policy network to obtain a learnable entropy. Also, we derive the expression for the entropy of the noisy parameter and an upper bound on the joint entropy. Based on these, we propose a model-free method named deep pseudo deterministic policy gradients based on entropy regularization (DPGER). This method maximizes the entropy of each noisy parameter in the early learning process to promote exploration, and minimizes the joint entropy of the noisy parameters in the later learning process to facilitate the formation of stable policies. We test our method on four Mujoco environments with five random seeds. The results show that our method brings better performance compared to previous methods.}
+}
+
+@inproceedings{heo2021adamp,
+    title={AdamP: Slowing Down the Slowdown for Momentum Optimizers on Scale-invariant Weights},
+    author={Heo, Byeongho and Chun, Sanghyuk and Oh, Seong Joon and Han, Dongyoon and Yun, Sangdoo and Kim, Gyuwan and Uh, Youngjung and Ha, Jung-Woo},
+    year={2021},
+    booktitle={International Conference on Learning Representations (ICLR)},
+}
+
+@inproceedings{rennie2017self,
+  title={Self-critical sequence training for image captioning},
+  author={Rennie, Steven and  et al.},
+  booktitle={Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition},
+  pages={7008--7016},
+  year={2017},
+  organization={IEEE}
+}
+
+@inproceedings{NIPS1999_464d828b,
+ author = {Sutton, Richard S and McAllester, David and Singh, Satinder and Mansour, Yishay},
+ booktitle = {Advances in Neural Information Processing Systems},
+ editor = {S. Solla and T. Leen and K. M\"{u}ller},
+ pages = {},
+ publisher = {MIT Press},
+ title = {Policy Gradient Methods for Reinforcement Learning with Function Approximation},
+ url = {https://proceedings.neurips.cc/paper_files/paper/1999/file/464d828b85b0bed98e80ade0a5c43b0f-Paper.pdf},
+ volume = {12},
+ year = {1999}
+}
+
+@article{10.1007/BF00992696,
+author = {Williams, Ronald J.},
+title = {Simple Statistical Gradient-Following Algorithms for Connectionist Reinforcement Learning},
+year = {1992},
+issue_date = {May 1992},
+publisher = {Kluwer Academic Publishers},
+address = {USA},
+volume = {8},
+number = {3–4},
+issn = {0885-6125},
+url = {https://doi.org/10.1007/BF00992696},
+doi = {10.1007/BF00992696},
+abstract = {This article presents a general class of associative reinforcement learning algorithms for connectionist networks containing stochastic units. These algorithms, called REINFORCE algorithms, are shown to make weight adjustments in a direction that lies along the gradient of expected reinforcement in both immediate-reinforcement tasks and certain limited forms of delayed-reinforcement tasks, and they do this without explicitly computing gradient estimates or even storing information from which such estimates could be computed. Specific examples of such algorithms are presented, some of which bear a close relationship to certain existing algorithms while others are novel but potentially interesting in their own right. Also given are results that show how such algorithms can be naturally integrated with backpropagation. We close with a brief discussion of a number of additional issues surrounding the use of such algorithms, including what is known about their limiting behaviors as well as further considerations that might be used to help develop similar but potentially more powerful reinforcement learning algorithms.},
+journal = {Mach. Learn.},
+month = may,
+pages = {229–256},
+numpages = {28},
+keywords = {Reinforcement learning, connectionist networks, gradient descent, mathematical analysis}
+}
+
+@inproceedings{hendrycks2017a,
+title={A Baseline for Detecting Misclassified and Out-of-Distribution Examples in Neural Networks},
+author={Dan Hendrycks and Kevin Gimpel},
+booktitle={International Conference on Learning Representations},
+year={2017},
+url={https://openreview.net/forum?id=Hkg4TI9xl}
+}
+
+@unknown{kumar2019calibration,
+author = {Kumar, Aviral and Sarawagi, Sunita},
+year = {2019},
+month = {03},
+pages = {},
+title = {Calibration of Encoder Decoder Models for Neural Machine Translation},
+doi = {10.48550/arXiv.1903.00802}
+}
+
+@inproceedings{wang-etal-2020-inference,
+  title = "On the Inference Calibration of Neural Machine Translation",
+  author = "Wang, Shuo and Tu, Zhaopeng and Shi, Shuming and Liu, Yang",
+  editor = "Jurafsky, Dan and Chai, Joyce and Schluter, Natalie and Tetreault, Joel",
+  booktitle = "Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics",
+  month = jul,
+  year = "2020",
+  address = "Online",
+  publisher = "Association for Computational Linguistics",
+  pages = "3070--3079",
+  doi = "10.18653/v1/2020.acl-main.278",
+  url = "https://aclanthology.org/2020.acl-main.278/"
+}
+
+@inproceedings{Malinin2021UncertaintyEI,
+  title={Uncertainty Estimation in Autoregressive Structured Prediction},
+  author={Andrey Malinin and Mark John Francis Gales},
+  booktitle={International Conference on Learning Representations},
+  year={2021},
+  url={https://api.semanticscholar.org/CorpusID:231895728}
+}
+
+@inproceedings{sharma2024amazonmusicspell,
+  title = {Striking the Right Chord: A Comprehensive Approach to Amazon Music Search Spell Correction},
+  author = {Sharma, Siddharth},
+  booktitle = {Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval},
+  year = {2024},
+  doi = {10.1145/3626772.3661344},
+  publisher = {ACM}
+}
+
+@inproceedings{yu2020fewshot,
+  title = {Few-Shot Generative Conversational Query Rewriting},
+  author = {Yu, Shi and Liu, Jiahua and Yang, Jingjing and Xiong, Chenyan and Bennett, Paul N. and Gao, Jianfeng and Liu, Zhiyuan},
+  booktitle = {Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval},
+  pages = {1933--1936},
+  year = {2020},
+  publisher = {ACM},
+  doi = {10.1145/3397271.3401323}
+}
+
+@article{weston2019named,
+  title = {Named Entity Recognition and Normalization Applied to Large-Scale Information Extraction from the Materials Science Literature},
+  author = {Weston, Leigh and Tshitoyan, Vahe and Dagdelen, John and Kononova, Olga and Trewartha, Amalie and Persson, Kristin A. and Ceder, Gerbrand and Jain, Anubhav},
+  journal = {Journal of Chemical Information and Modeling},
+  volume = {59},
+  number = {9},
+  pages = {3692--3702},
+  year = {2019},
+  publisher = {American Chemical Society},
+  doi = {10.1021/acs.jcim.9b00470}
+}
+
+@inproceedings{goo2018slotgated,
+  title = {Slot-Gated Modeling for Joint Slot Filling and Intent Prediction},
+  author = {Goo, Chih-Wen and Gao, Guang and Hsu, Yun-Kai and Huo, Chih-Li and Chen, Tsung-Chieh and Hsu, Keng-Wei and Chen, Yun-Nung},
+  booktitle = {Proceedings of the 2018 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 2},
+  pages = {753--757},
+  year = {2018},
+  publisher = {Association for Computational Linguistics},
+  doi = {10.18653/v1/N18-2118}
+}
+
+@inproceedings{larson2019clinc150,
+  title = {An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction},
+  author = {Larson, Stefan and Mahendran, Anish and Peper, Joseph J. and Clarke, Christopher and Lee, Andrew and Hill, Parker and Kummerfeld, Jonathan K. and Leach, Kevin and Laurenzano, Michael A. and Tang, Lingjia and Mars, Jason},
+  booktitle = {Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing},
+  pages = {1311--1316},
+  year = {2019},
+  publisher = {Association for Computational Linguistics},
+  doi = {10.18653/v1/D19-1131}
+}
+
+@inproceedings{liu-etal-2021-copying,
+  title = {On the Copying Behaviors of Pre-Training for Neural Machine Translation},
+  author = {Liu, Xuebo and Wang, Longyue and Wong, Derek F. and Ding, Liang and Chao, Lidia S. and Shi, Shuming and Tu, Zhaopeng},
+  booktitle = {Findings of the Association for Computational Linguistics: ACL-IJCNLP 2021},
+  pages = {4265--4275},
+  year = {2021},
+  publisher = {Association for Computational Linguistics},
+  doi = {10.18653/v1/2021.findings-acl.373}
+}
+
+@inproceedings{lukasik-etal-2020-semantic,
+  title = {Semantic Label Smoothing for Sequence to Sequence Problems},
+  author = {Lukasik, Michal and Bhojanapalli, Srinadh and Menon, Aditya Krishna and Kumar, Sanjiv},
+  booktitle = {Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing},
+  pages = {4992--4998},
+  year = {2020},
+  publisher = {Association for Computational Linguistics},
+  doi = {10.18653/v1/2020.emnlp-main.405}
+}
+
+@inproceedings{see-etal-2017-get,
+  title = {Get To The Point: Summarization with Pointer-Generator Networks},
+  author = {See, Abigail and Liu, Peter J. and Manning, Christopher D.},
+  booktitle = {Proceedings of the 55th Annual Meeting of the Association for Computational Linguistics},
+  pages = {1073--1083},
+  year = {2017},
+  publisher = {Association for Computational Linguistics},
+  doi = {10.18653/v1/P17-1099}
+}
+
+@article{kadavath2022know,
+  title={Language Models (Mostly) Know What They Know},
+  author={Kadavath, Saurav and Conerly, Tom and Askell, Amanda and others},
+  journal={arXiv preprint arXiv:2207.05221},
+  year={2022},
+  url={https://arxiv.org/abs/2207.05221}
+}
+
+@inproceedings{tian-etal-2023-just,
+  title={Just Ask for Calibration: Strategies for Eliciting Calibrated Confidence Scores from Language Models Fine-Tuned with Human Feedback},
+  author={Tian, Katherine and Mitchell, Eric and Zhou, Allan and Sharma, Archit and Rafailov, Rafael and Yao, Huaxiu and Finn, Chelsea and Manning, Christopher D.},
+  booktitle={Proceedings of the 2023 Conference on Empirical Methods in Natural Language Processing},
+  pages={5433--5442},
+  year={2023},
+  address={Singapore},
+  publisher={Association for Computational Linguistics},
+  url={https://aclanthology.org/2023.emnlp-main.330/}
+}
+
+@inproceedings{larson2019,
+    title = "An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction",
+    author = "Larson, Stefan and
+      Mahendran, Anish and
+      Peper, Joseph J. and
+      Clarke, Christopher and
+      Lee, Andrew and
+      Hill, Parker and
+      Kummerfeld, Jonathan K. and
+      Leach, Kevin and
+      Laurenzano, Michael A. and
+      Tang, Lingjia and
+      Mars, Jason",
+    booktitle = "Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)",
+    month = nov,
+    year = "2019",
+    address = "Hong Kong, China",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/D19-1131",
+    doi = "10.18653/v1/D19-1131",
+    pages = "1311--1316",
+}
+
+@inproceedings{lewis-etal-2020-bart,
+  title = "{BART}: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension",
+  author = "Lewis, Mike and Liu, Yinhan and Goyal, Naman and Ghazvininejad, Marjan and Mohamed, Abdelrahman and Levy, Omer and Stoyanov, Veselin and Zettlemoyer, Luke",
+  booktitle = "Proceedings of the 58th Annual Meeting of the Association for Computational Linguiastics",
+  year = "2020",
+  publisher = "Association for Computational Linguistics",
+  address = "Online",
+  pages = "7871--7880",
+  doi = "10.18653/v1/2020.acl-main.703",
+}
+
+@article{schulman2017proximal,
+  title={Proximal Policy Optimization Algorithms},
+  author={Schulman, John and Wolski, Filip and Dhariwal, Prafulla and Radford, Alec and Klimov, Oleg},
+  journal={arXiv preprint arXiv:1707.06347},
+  year={2017}
+}

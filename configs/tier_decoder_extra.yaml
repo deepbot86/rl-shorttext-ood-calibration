@@ -1,0 +1,45 @@
+# Decoder-only breadth expansion — launched CONDITIONALLY after Tier-1, only if the
+# Tier-1 decoder-only models (gpt2, qwen2.5-0.5b) look good on our methods.
+# Smaller/varied decoder-only checkpoints to test how far down the methods hold.
+# NOTE: pre-flight smoke each model before launching (as we did for t5/qwen).
+
+axes:
+  models:
+    # Qwen-series SLM = Qwen2.5-0.5B (in Tier-1; best decoder-only result). Qwen2.5-1.5B
+    # is dropped here: full FT of 1.5B needs ~24GB for AdamW states alone -> OOMs on one
+    # A10G (steering envelope is <=1.1B for single-GPU full FT).
+    - "facebook/opt-350m"
+    - "EleutherAI/pythia-410m"
+    - "HuggingFaceTB/SmolLM2-360M"
+    - "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
+  datasets: ["clinc150", "banking77"]
+  methods: ["baselines", "entropy_rl", "distance_rl", "combined"]
+  ft_regimes: ["full"]
+  seeds: [0, 1, 2]
+
+base:
+  cache_dir: /home/ec2-user/SageMaker/maestro_eval/cache_dir
+  sft_cache_root: /home/ec2-user/SageMaker/maestro_eval/sft_cache
+  output_root: /home/ec2-user/SageMaker/maestro_eval/runs
+  max_input_len: 64
+  max_target_len: 12
+  id_sample_size: 1000
+  train:
+    sft_epochs: 3
+    sft_batch_size: 32
+    sft_lr: 5.0e-5
+    rl_algo: self_critical
+    batch_size: 32
+    mini_batch_size: 8
+    rl_epochs: 4
+    lr: 1.0e-5
+    backbone_lr_scale: 0.1
+    warmup_head_steps: 20
+    init_kl_coef: 0.2
+  entropy: {lambda_q: 0.5, lambda_c: 1.0, lambda_e: 1.0, h0: 2.0}
+  distance: {n_components: 8, lambda_d: 0.5, lambda_repel: 1.0, margin: 3.0, k_sync: 2}
+
+eval:
+  max_test: 600
+  md_fit_size: 2000
+  mc_passes: 10

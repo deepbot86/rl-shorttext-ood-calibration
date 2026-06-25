@@ -1,0 +1,49 @@
+# Tier-1: the paper's main OOD/calibration/selective-generation table.
+# Baselines (msp, temp_scaling, energy, mc_dropout, mahalanobis_static) are produced
+# by the `baselines` run (eval of the shared SFT model); the three RL methods are
+# trained. 4 models x 2 datasets x 4 run-types x 3 seeds = 96 runs (+24 shared SFTs).
+
+axes:
+  models: ["facebook/bart-base", "google-t5/t5-base", "gpt2", "Qwen/Qwen2.5-0.5B"]
+  datasets: ["clinc150", "banking77"]
+  methods: ["baselines", "entropy_rl", "distance_rl", "combined"]
+  ft_regimes: ["full"]
+  seeds: [0, 1, 2]
+
+# fixed config merged into every run (validated on BART/CLINC)
+base:
+  cache_dir: /home/ec2-user/SageMaker/maestro_eval/cache_dir
+  sft_cache_root: /home/ec2-user/SageMaker/maestro_eval/sft_cache
+  output_root: /home/ec2-user/SageMaker/maestro_eval/runs
+  max_input_len: 64
+  max_target_len: 12
+  id_sample_size: 1000
+  train:
+    sft_epochs: 3
+    sft_batch_size: 32
+    sft_lr: 5.0e-5
+    rl_algo: self_critical
+    batch_size: 32
+    mini_batch_size: 8
+    rl_epochs: 4
+    lr: 1.0e-5
+    backbone_lr_scale: 0.1
+    warmup_head_steps: 20
+    init_kl_coef: 0.2
+  entropy:
+    lambda_q: 0.5
+    lambda_c: 1.0
+    lambda_e: 1.0
+    h0: 2.0
+  distance:
+    n_components: 8
+    lambda_d: 0.5
+    lambda_repel: 1.0
+    margin: 3.0
+    k_sync: 2
+
+# eval-time knobs (passed to run_eval, not part of ExperimentConfig)
+eval:
+  max_test: 600
+  md_fit_size: 2000
+  mc_passes: 10        # only used by the `baselines` run (MC-Dropout)
