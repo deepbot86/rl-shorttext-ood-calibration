@@ -52,7 +52,7 @@ whereas \textbf{Entropy-RL is the strongest method}, beating every baseline on
 Qwen2.5-0.5B (0.964 vs.\ MSP 0.953 on CLINC150; 0.868 vs.\ 0.858 on Banking77). Both
 calibrators preserve ID accuracy (within $\sim$1.5 points of SFT) and do not worsen ECE.
 
-\begin{figure}[t]\centering
+\begin{figure}[!ht]\centering
   \includegraphics[width=\columnwidth]{paper/fig_roc.pdf}
   \caption{Near-OOD ROC. Distance ($d_{\min}$) leads on the encoder--decoder model;
   entropy leads on the decoder-only model --- the two calibrators are complementary across
@@ -74,7 +74,7 @@ significant gain over the best baseline, MC-Dropout at 0.966; bootstrap CI $[+0.
 ($\sim$0.85), mirroring the other decoder-only models. This reinforces that the
 architecture, not instruction tuning, drives the entropy-vs-distance split.
 
-\begin{figure}[tbp]\centering
+\begin{figure}[!ht]\centering
   \includegraphics[width=\columnwidth]{paper/fig_entropy_shift.pdf}
   \caption{Measured mean-sequence-entropy distributions for ID vs.\ near-OOD inputs,
   \emph{before} calibration (SFT, left) and \emph{after} Entropy-RL (right), for two
@@ -91,7 +91,7 @@ ID and near-OOD inputs; the two are strongly correlated (Spearman $\rho=0.85$), 
 that the learned Mahalanobis manifold tracks genuine model uncertainty rather than a
 spurious artifact.
 
-\begin{figure}[tb]\centering
+\begin{figure}[!ht]\centering
   \includegraphics[width=0.85\columnwidth]{paper/fig_dmin_ppl.pdf}
   \caption{DARL $d_{\min}$ vs.\ perplexity (BART/CLINC150); Spearman $\rho=0.85$.}
   \label{fig:dmin_ppl}
@@ -101,7 +101,7 @@ spurious artifact.
 Figure~\ref{fig:rc} shows the risk--coverage trade-off: the calibrators let the model
 answer the confident majority of inputs at low risk and defer the rest.
 
-\begin{figure}[tb]\centering
+\begin{figure}[!ht]\centering
   \includegraphics[width=0.8\columnwidth]{paper/fig_risk_coverage.pdf}
   \caption{Risk--coverage for selective generation (Qwen2.5-0.5B).}
   \label{fig:rc}
@@ -135,7 +135,7 @@ additional embedding-offset handling and is left to future work.)
 
 \input{paper/table_peft.tex}
 
-\begin{figure}[t]\centering
+\begin{figure}[!ht]\centering
   \includegraphics[width=\columnwidth]{paper/fig_peft.pdf}
   \caption{Fine-tuning regime ablation for Entropy-RL on CLINC150 (near-OOD AUROC,
   mean$\pm$std over 3 seeds; labels show trainable parameter \%). LoRA matches full
@@ -148,3 +148,7 @@ additional embedding-offset handling and is left to future work.)
 that \emph{distance-aware calibration is the method of choice for encoder--decoder models
 and entropy-aware calibration for decoder-only models}. (2) Both are in-model, adding no
 separate OOD module at inference. (3) The gains hold from 1.1B down to 124M parameters.
+
+% Flush all evaluation-section floats here so the figures stay inside this section
+% (before References) rather than drifting to the end of the document.
+\FloatBarrier
