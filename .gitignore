@@ -50,3 +50,10 @@ Untitled Folder 1/
 *.fdb_latexmk
 *.bbl
 *.blg
+
+# Local working material not for the remote (results staged for the paper are
+# tracked in eric_metrics_temp_to_put_in_paper/)
+eric_docs/
+erics_results/
+research_paper.pdf
+acl_natbib.bst
