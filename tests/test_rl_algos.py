@@ -20,8 +20,8 @@ from calib.config import load_config  # noqa: E402
 from calib.data import TaskBundle  # noqa: E402
 from calib.rl import run_entropy_rl  # noqa: E402
 from calib.rl.entropy_trainer import (  # noqa: E402
-    _token_logps, clipped_surrogate, group_relative_advantage, kl_shaped_advantage,
-    reference_kl,
+    _token_logps, banned_tokens, clipped_surrogate, group_relative_advantage,
+    kl_shaped_advantage, reference_kl,
 )
 
 LABELS = ["alpha", "beta", "gamma"]
@@ -88,11 +88,23 @@ def _tokenizer():
 
 def _save_tiny_checkpoint(family, path):
     """A randomly initialised 2-layer model standing in for an SFT checkpoint."""
-    from transformers import GPT2Config, GPT2LMHeadModel, T5Config, T5ForConditionalGeneration
+    from transformers import (
+        BartConfig, BartForConditionalGeneration, GPT2Config, GPT2LMHeadModel, T5Config,
+        T5ForConditionalGeneration,
+    )
 
     tok, n_vocab = _tokenizer()
     torch.manual_seed(0)
-    if family == "encoder_decoder":
+    if family == "bart":  # decoder starts from EOS; BOS is forced first, EOS at the length limit
+        tok.add_special_tokens({"bos_token": "<s>"})
+        bos = tok.bos_token_id
+        model = BartForConditionalGeneration(BartConfig(
+            vocab_size=len(tok), d_model=32, encoder_layers=2, decoder_layers=2,
+            encoder_attention_heads=2, decoder_attention_heads=2, encoder_ffn_dim=64,
+            decoder_ffn_dim=64, max_position_embeddings=64, pad_token_id=0, eos_token_id=1,
+            bos_token_id=bos, decoder_start_token_id=1, forced_bos_token_id=bos,
+            forced_eos_token_id=1))
+    elif family == "encoder_decoder":
         model = T5ForConditionalGeneration(T5Config(
             vocab_size=n_vocab, d_model=32, d_kv=8, d_ff=64, num_layers=2, num_heads=2,
             pad_token_id=0, eos_token_id=1, decoder_start_token_id=0))
@@ -183,17 +195,18 @@ def test_head_learns_a_higher_temperature_for_ood_than_for_id_inputs(algo, tmp_p
     assert tau_ood > tau_id + 0.1
 
 
-@pytest.mark.parametrize("family", ["encoder_decoder", "decoder_only"])
-def test_scored_log_probs_equal_the_distribution_generate_sampled_from(family, tmp_path):
+@pytest.mark.parametrize("arch", ["encoder_decoder", "decoder_only", "bart"])
+def test_scored_log_probs_equal_the_distribution_generate_sampled_from(arch, tmp_path):
     """grpo / reinforce_pp importance ratios are taken against these log-probs, so they
     must match generation: unequal prompt lengths (padding), a temperature head that
-    is no longer neutral, EOS barred at the first step, and pad == eos for the
-    decoder-only tokenizer."""
+    is no longer neutral, EOS barred at the first step, forced tokens (BART), and
+    pad == eos for the decoder-only tokenizer."""
+    family = "decoder_only" if arch == "decoder_only" else "encoder_decoder"
     from transformers import AutoTokenizer
     from calib.models import load_temp_value_model
     from calib.rl.entropy_trainer import _eos_mask
 
-    sft_path = _save_tiny_checkpoint(family, tmp_path / "sft")
+    sft_path = _save_tiny_checkpoint(arch, tmp_path / "sft")
     tok = AutoTokenizer.from_pretrained(sft_path)
     if family == "decoder_only":
         tok.padding_side = "left"
@@ -222,11 +235,13 @@ def test_scored_log_probs_equal_the_distribution_generate_sampled_from(family, t
         model.set_tau_prompt_lengths(torch.full((ids.size(0),), P))
     with torch.no_grad():
         logp, _, mask = _token_logps(model, ref, ids, attn, out.sequences, family, P,
-                                     tok.pad_token_id, eos_id=tok.eos_token_id, as_sampled=True)
+                                     tok.pad_token_id, eos_id=tok.eos_token_id, as_sampled=True,
+                                     banned=banned_tokens(out.scores))
 
     assert torch.equal(mask, _eos_mask(gen, tok.eos_token_id, T, gen.device))
     assert mask.sum().item() > ids.size(0)          # more than one real token per row on average
-    assert ((logp - sampled).abs() * mask).max().item() < 1e-4
+    assert torch.isfinite(logp).all()               # padding after EOS never yields -inf / nan
+    assert (logp - sampled).abs()[mask.bool()].max().item() < 1e-4
 
 
 # --------------------------------------------------------------------------- #

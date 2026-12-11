@@ -338,8 +338,23 @@ def _accepts_position_ids(model) -> bool:
         return False
 
 
+_BANNED_LOGIT = -1e3   # generation scores at or below this were masked out by a logits processor
+
+
+def banned_tokens(scores):
+    """Tokens that generation's logits processors excluded, as {step: bool [B, V]},
+    read off the processed scores (min_new_tokens bars EOS at the first step; BART
+    forces BOS first and EOS at the length limit). Only steps with a ban are kept."""
+    out = {}
+    for t, sc in enumerate(scores):
+        b = sc <= _BANNED_LOGIT
+        if b.any():
+            out[t] = b
+    return out
+
+
 def _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
-                 family, P, pad_id, off=0, eos_id=None, as_sampled=False):
+                 family, P, pad_id, off=0, eos_id=None, as_sampled=False, banned=None):
     """Per-token log-probs of a sampled response under the policy (with grad) and
     under the frozen reference, from one teacher-forced forward each.
     Returns (policy_logp, ref_logp, mask), all [B, T]; mask is 0 on padding.
@@ -347,9 +362,10 @@ def _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
 
     With `as_sampled` the scores reproduce the distribution `generate` sampled from,
     which importance ratios require: decoder-only position ids follow the attention
-    mask (left padding), EOS is excluded at the first step (min_new_tokens=1), and
-    the mask runs through the first EOS instead of testing for the pad id (which is
-    the EOS id for tokenizers without a pad token).
+    mask (left padding), the tokens in `banned` (see `banned_tokens`) are excluded,
+    and the mask runs through the first EOS instead of testing for the pad id (which
+    is the EOS id for tokenizers without a pad token). A forced token then has
+    log-prob 0 under every model and contributes no gradient.
     """
     if family == "encoder_decoder":
         resp = full_seqs
@@ -377,11 +393,12 @@ def _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
         if ref_model is not None:
             with torch.no_grad():
                 rlogits = ref_model(input_ids=full, attention_mask=amask, **kw)[0][:, off + P - 1: off + full.size(1) - 1, :]
-    if as_sampled and eos_id is not None and logits.size(1) > 0:
-        first = torch.zeros_like(logits[:, :, :1]).expand(-1, -1, logits.size(-1)).clone()
-        first[:, 0, eos_id] = float("-inf")
-        logits = logits + first
-        rlogits = rlogits + first if rlogits is not None else None
+    if as_sampled and banned:
+        ban = torch.zeros(logits.shape, dtype=torch.bool, device=logits.device)
+        for t, b in banned.items():
+            ban[:, t] = b
+        logits = logits.masked_fill(ban, float("-inf"))
+        rlogits = rlogits.masked_fill(ban, float("-inf")) if rlogits is not None else None
     tok, mask = _token_logp(logits, targets, pad_id)
     rtok = None
     if rlogits is not None:
@@ -389,6 +406,9 @@ def _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
             rtok, _ = _token_logp(rlogits, targets, pad_id)
     if as_sampled:
         mask = _eos_mask(targets, eos_id, targets.size(1), targets.device)
+        # padding after EOS can be a banned token (-inf); keep it out of the arithmetic
+        tok = tok.masked_fill(mask == 0, 0.0)
+        rtok = rtok.masked_fill(mask == 0, 0.0) if rtok is not None else None
     return tok, rtok, mask
 
 
@@ -611,7 +631,7 @@ def _clipped_ratio_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
     # no dropout, and (decoder-only) tau pooled over the prompt only, as in generate.
     model.eval()
 
-    def score(sl, seqs, input_ids, attn, P, with_ref):
+    def score(sl, seqs, input_ids, attn, P, banned, with_ref):
         if family == "decoder_only":
             lengths = torch.full((seqs[sl].size(0),), P, device=device)
             model.set_tau_prompt_lengths(lengths)
@@ -619,7 +639,7 @@ def _clipped_ratio_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
         try:
             return _token_logps(model, ref_model if with_ref else None, input_ids[sl], attn[sl],
                                 seqs[sl], family, P, pad_id, off=off, eos_id=eos_id,
-                                as_sampled=True)
+                                as_sampled=True, banned={t: b[sl] for t, b in banned.items()})
         finally:  # generate() pools tau over its own input
             if family == "decoder_only":
                 model.set_tau_prompt_lengths(None)
@@ -654,6 +674,7 @@ def _clipped_ratio_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
             q = np.array([1.0 if (not o and preds[i] == tgt[i]) else 0.0 for i, o in enumerate(is_ood)])
             R = torch.tensor(_raw_entropy_reward(H, q, is_ood, cfg.entropy),
                              dtype=torch.float32, device=device)
+            banned = banned_tokens(scores)
             del scores
 
             # behaviour-policy and reference log-probs of the sampled tokens
@@ -661,7 +682,7 @@ def _clipped_ratio_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
             with torch.no_grad():
                 for i in range(0, N, mbs):
                     sl = slice(i, i + mbs)
-                    tok, rtok, m = score(sl, s_out.sequences, input_ids, attn, P, with_ref=True)
+                    tok, rtok, m = score(sl, s_out.sequences, input_ids, attn, P, banned, with_ref=True)
                     old_parts.append(tok); ref_parts.append(rtok); mask_parts.append(m)
             logp_old = torch.cat(old_parts)
             logp_ref = torch.cat(ref_parts)
@@ -681,7 +702,7 @@ def _clipped_ratio_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
                 for i in range(0, N, mbs):
                     sl = slice(i, i + mbs)
                     # the reference is frozen: reuse its cached log-probs
-                    tok, _, m = score(sl, s_out.sequences, input_ids, attn, P, with_ref=False)
+                    tok, _, m = score(sl, s_out.sequences, input_ids, attn, P, banned, with_ref=False)
                     rtok = logp_ref[sl]
                     pg = clipped_surrogate(tok, logp_old[sl], adv[sl], m, clip_range)
                     if algo == "grpo":
