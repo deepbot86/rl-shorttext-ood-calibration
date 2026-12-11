@@ -1,0 +1,33 @@
+# Tier-2b: prompt & prefix tuning for Entropy-RL (the value-head-free path).
+# Entropy-RL only. 2 models x 1 dataset x 1 method x 2 regimes x 3 seeds = 12 runs.
+
+axes:
+  models: ["google-t5/t5-base", "gpt2"]
+  datasets: ["clinc150"]
+  methods: ["entropy_rl"]
+  ft_regimes: ["prompt", "prefix"]
+  seeds: [0, 1, 2]
+
+base:
+  max_input_len: 64
+  max_target_len: 12
+  id_sample_size: 1000
+  peft: {num_virtual_tokens: 20}
+  train:
+    sft_epochs: 3
+    sft_batch_size: 32
+    sft_lr: 5.0e-5
+    rl_algo: self_critical
+    batch_size: 32
+    mini_batch_size: 8
+    rl_epochs: 4
+    lr: 1.0e-5
+    backbone_lr_scale: 0.1
+    warmup_head_steps: 20
+    init_kl_coef: 0.2
+  entropy: {lambda_q: 0.5, lambda_c: 1.0, lambda_e: 1.0, h0: 2.0}
+
+eval:
+  max_test: 600
+  md_fit_size: 2000
+  mc_passes: 0

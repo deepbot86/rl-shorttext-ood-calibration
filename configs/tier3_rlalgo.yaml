@@ -1,0 +1,45 @@
+# Tier-3: RL-estimator ablation for Entropy-RL.
+# Same reward, temperature head, frozen SFT reference and KL coefficient; only the
+# policy-gradient estimator changes (see calib/rl/entropy_trainer.py):
+#   self_critical  REINFORCE with a greedy-decode baseline (the setting used elsewhere)
+#   grpo           group-relative advantage over G samples per prompt, clipped ratio
+#   reinforce_pp   KL-shaped reward, batch-normalised advantage, clipped ratio
+# 3 models x 2 datasets x 3 estimators x 3 seeds = 54 runs. SFT checkpoints are
+# shared with Tier-1 through sft_cache_root; runs go to their own output_root so the
+# self_critical control is re-run alongside the other two arms.
+
+axes:
+  models: ["google-t5/t5-base", "Qwen/Qwen2.5-0.5B", "gpt2"]
+  datasets: ["clinc150", "banking77"]
+  methods: ["entropy_rl"]
+  ft_regimes: ["full"]
+  rl_algos: ["self_critical", "grpo", "reinforce_pp"]
+  seeds: [0, 1, 2]
+
+base:
+  output_root: runs_tier3
+  max_input_len: 64
+  max_target_len: 12
+  id_sample_size: 1000
+  train:
+    sft_epochs: 3
+    sft_batch_size: 32
+    sft_lr: 5.0e-5
+    rl_algo: self_critical
+    batch_size: 32
+    mini_batch_size: 8
+    rl_epochs: 4
+    lr: 1.0e-5
+    backbone_lr_scale: 0.1
+    warmup_head_steps: 20
+    init_kl_coef: 0.2
+    # grpo / reinforce_pp only
+    group_size: 4        # grpo: samples per prompt
+    ppo_epochs: 2        # clipped-ratio updates per sampled batch
+    clip_range: 0.2
+  entropy: {lambda_q: 0.5, lambda_c: 1.0, lambda_e: 1.0, h0: 2.0}
+
+eval:
+  max_test: 600
+  md_fit_size: 2000
+  mc_passes: 0

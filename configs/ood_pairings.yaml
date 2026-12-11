@@ -1,0 +1,52 @@
+# OOD pairings — read by BOTH training (to set is_ood) and evaluation (to score
+# detection), so the protocol cannot silently drift. Median word lengths in the
+# comments come from tests/probe_datasets.py.
+#
+# Design rules:
+#   * near-OOD = semantic shift, same task/surface form (built-in OOS or held-out
+#     classes). far-OOD = different task entirely.
+#   * held-out intent splits (banking77, massive, trec, atis) are drawn with the run
+#     seed: the ID / near-OOD class partition differs across seeds and is identical
+#     across methods within a seed.
+
+# ---------------- main ID datasets ----------------------------------------------
+clinc150:                                       # intent, 150 classes (7w)
+  id: {dataset: clinc_oos, config: plus, intents: in_scope}
+  near_ood: {dataset: clinc_oos, config: plus, intents: oos}   # built-in OOS (id 150)
+  far_ood: [{dataset: trec}, {dataset: sst2}]
+
+banking77:                                      # intent, 77 classes (10w)
+  id: {dataset: banking77, intent_split: head_50}
+  near_ood: {dataset: banking77, intent_split: tail_27}        # held-out 27 intents
+  far_ood: [{dataset: atis}, {dataset: clinc_oos, config: plus, intents: oos}]
+
+massive_en:                                     # intent, 60 classes (5w), multilingual
+  id: {dataset: massive, locale: en-US, intent_split: head_40}
+  near_ood: {dataset: massive, locale: en-US, intent_split: tail_20}  # held-out intents
+  far_ood: [{dataset: massive, locale: de-DE}, {dataset: snips_built_in_intents}]      # cross-lingual + cross-dataset
+
+# ---------------- additional ID datasets ---------------------------------------
+atis:                                           # flight-domain intent, 22 string intents (~11w)
+  id: {dataset: atis, intent_split: head}       # frequent intents (>=30 train ex)
+  near_ood: {dataset: atis, intent_split: tail} # held-out rare flight-domain intents
+  far_ood: [{dataset: clinc_oos, config: plus, intents: oos}, {dataset: sst2}]
+
+trec:                                           # question-type, 6 coarse (9w)
+  id: {dataset: trec, intent_split: head_4}
+  near_ood: {dataset: trec, intent_split: tail_2}              # held-out question types
+  far_ood: [{dataset: clinc_oos, config: plus, intents: oos}, {dataset: sst2}]
+
+snips:                                          # intent, 10 classes (9w)
+  id: {dataset: snips_built_in_intents}
+  near_ood: null                                # no held-out-intent split defined
+  far_ood: [{dataset: atis}]
+
+sst2:                                           # sentiment, binary (7w) — ID quality + far-OOD
+  id: {dataset: sst2}
+  near_ood: null                                # binary => no clean held-out-class near-OOD
+  far_ood: [{dataset: trec}, {dataset: clinc_oos, config: plus, intents: oos}]
+
+mrpc_qqp:                                        # paraphrase
+  id: {dataset: mrpc, label: 1}
+  near_ood: {dataset: qqp, label: 1}
+  far_ood: [{dataset: trec}]

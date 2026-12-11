@@ -1,0 +1,44 @@
+# MASSIVE (en-US) as a fourth ID dataset, across the Tier-1 + decoder-breadth model set.
+# Pairing `massive_en` (configs/ood_pairings.yaml): 40 intents in-distribution, the
+# 20 held-out intents as near-OOD, German MASSIVE (all 60 intents) + SNIPS as far-OOD.
+# 8 models x 1 dataset x 4 run-types x 3 seeds = 96 runs (+24 shared SFTs).
+# OLMo-2 on MASSIVE is run separately via tier_massive_olmo.yaml (12 more runs).
+
+axes:
+  models:
+    - "facebook/bart-base"
+    - "google-t5/t5-base"
+    - "gpt2"
+    - "Qwen/Qwen2.5-0.5B"
+    - "facebook/opt-350m"
+    - "EleutherAI/pythia-410m"
+    - "HuggingFaceTB/SmolLM2-360M"
+    - "TinyLlama/TinyLlama-1.1B-Chat-v1.0"
+  datasets: ["massive_en"]
+  methods: ["baselines", "entropy_rl", "distance_rl", "combined"]
+  ft_regimes: ["full"]
+  seeds: [0, 1, 2]
+
+base:
+  max_input_len: 64
+  max_target_len: 12
+  id_sample_size: 1000
+  train:
+    sft_epochs: 3
+    sft_batch_size: 32
+    sft_lr: 5.0e-5
+    rl_algo: self_critical
+    batch_size: 32
+    mini_batch_size: 8
+    rl_epochs: 4
+    lr: 1.0e-5
+    backbone_lr_scale: 0.1
+    warmup_head_steps: 20
+    init_kl_coef: 0.2
+  entropy: {lambda_q: 0.5, lambda_c: 1.0, lambda_e: 1.0, h0: 2.0}
+  distance: {n_components: 8, lambda_d: 0.5, lambda_repel: 1.0, margin: 3.0, k_sync: 2}
+
+eval:
+  max_test: 600
+  md_fit_size: 2000
+  mc_passes: 10
