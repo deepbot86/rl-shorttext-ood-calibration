@@ -48,6 +48,29 @@ def _is_complete(path: str) -> bool:
     return os.path.exists(os.path.join(path, "sft_meta.json"))
 
 
+# --------------------------------------------------------------------------- #
+# decoder-only causal collator
+# --------------------------------------------------------------------------- #
+@dataclass
+class CausalSFTCollator:
+    pad_token_id: int
+
+    def __call__(self, features: List[Dict]) -> Dict[str, torch.Tensor]:
+        maxlen = max(len(f["input_ids"]) for f in features)
+        ids, attn, labels = [], [], []
+        for f in features:
+            n = len(f["input_ids"])
+            pad = maxlen - n
+            ids.append(f["input_ids"] + [self.pad_token_id] * pad)
+            attn.append([1] * n + [0] * pad)
+            labels.append(f["labels"] + [-100] * pad)
+        return {
+            "input_ids": torch.tensor(ids, dtype=torch.long),
+            "attention_mask": torch.tensor(attn, dtype=torch.long),
+            "labels": torch.tensor(labels, dtype=torch.long),
+        }
+
+
 def run_sft(
     cfg: ExperimentConfig,
     bundle: Optional[TaskBundle] = None,

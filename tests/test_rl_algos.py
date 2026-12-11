@@ -227,3 +227,36 @@ def test_scored_log_probs_equal_the_distribution_generate_sampled_from(family, t
     assert torch.equal(mask, _eos_mask(gen, tok.eos_token_id, T, gen.device))
     assert mask.sum().item() > ids.size(0)          # more than one real token per row on average
     assert ((logp - sampled).abs() * mask).max().item() < 1e-4
+
+
+# --------------------------------------------------------------------------- #
+# whole pipeline on tiny models: fine-tune -> calibrate -> evaluate
+# --------------------------------------------------------------------------- #
+@pytest.mark.parametrize("family", ["encoder_decoder", "decoder_only"])
+@pytest.mark.parametrize("method", ["entropy_rl", "distance_rl"])
+def test_fine_tune_then_calibrate_then_evaluate(family, method, tmp_path):
+    from calib.eval import run_eval
+    from calib.rl import run_distance_rl
+    from calib.train import run_sft
+
+    base = _save_tiny_checkpoint(family, tmp_path / "base")
+    cfg = _cfg(base, tmp_path, "self_critical")
+    cfg.method, cfg.sft_cache_root = method, str(tmp_path / "sft_cache")
+    cfg.distance.n_components = 2
+    cfg.exp_id = cfg.compute_exp_id()
+    bundle = _bundle()
+
+    sft_path = run_sft(cfg, bundle=bundle)
+    assert run_sft(cfg, bundle=bundle) == sft_path          # second call is a cache hit
+    if method == "entropy_rl":
+        ckpt = run_entropy_rl(cfg, sft_path, bundle=bundle)
+    else:
+        ckpt = run_distance_rl(cfg, sft_path, bundle=bundle, combined=False)
+    res = run_eval(cfg, checkpoint=ckpt, bundle=bundle, md_fit_size=12, mc_passes=0, write=True)
+
+    assert res["ood_primary_score"] == ("entropy" if method == "entropy_rl" else "darl_dmin")
+    assert 0.5 <= res["ood"]["auroc"] <= 1.0
+    assert 0.0 <= res["quality"]["accuracy"] <= 1.0
+    assert {"msp_ood", "energy", "mahalanobis"} <= set(res["baselines"])
+    with open(os.path.join(cfg.output_root, cfg.exp_id, "results.json")) as f:
+        assert json.load(f)["exp_id"] == cfg.exp_id
