@@ -14,6 +14,8 @@ from typing import List, Optional
 import numpy as np
 import torch
 
+from calib.framing import causal_target
+
 
 def calculate_sequence_entropy(tokenwise_logits: List[torch.Tensor]) -> float:
     """Mean token entropy across a sequence (log(p+1e-9) for numerical safety)."""
@@ -55,7 +57,7 @@ def average_logprob_of_reference(
     for i, ref in enumerate(ref_texts):
         am = attention_mask[i].bool()
         p_ids = input_ids[i][am].tolist()  # unpadded prompt
-        r_ids = tokenizer(" " + ref, truncation=True, max_length=max_target_len,
+        r_ids = tokenizer(causal_target(ref), truncation=True, max_length=max_target_len,
                           add_special_tokens=False)["input_ids"]
         if len(r_ids) == 0:
             out_lp.append(torch.tensor(0.0, device=device))

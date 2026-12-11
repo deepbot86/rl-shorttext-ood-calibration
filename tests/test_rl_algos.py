@@ -275,3 +275,56 @@ def test_fine_tune_then_calibrate_then_evaluate(family, method, tmp_path):
     assert {"msp_ood", "energy", "mahalanobis"} <= set(res["baselines"])
     with open(os.path.join(cfg.output_root, cfg.exp_id, "results.json")) as f:
         assert json.load(f)["exp_id"] == cfg.exp_id
+
+
+# --------------------------------------------------------------------------- #
+# decoder-only labels are tokenised the way fine-tuning tokenised them
+# --------------------------------------------------------------------------- #
+def _space_sensitive_gpt2(path):
+    """Tiny GPT-2 whose tokenizer, like byte-level BPE, gives "x" and " x" different ids."""
+    from tokenizers import Tokenizer, models, pre_tokenizers
+    from transformers import GPT2Config, GPT2LMHeadModel, PreTrainedTokenizerFast
+
+    vocab = {"<pad>": 0, "</s>": 1, "<unk>": 2}
+    for w in WORDS:
+        vocab[w] = len(vocab)
+        vocab["\u0120" + w] = len(vocab)          # the form that follows a space
+    tk = Tokenizer(models.WordLevel(vocab, unk_token="<unk>"))
+    tk.pre_tokenizer = pre_tokenizers.ByteLevel(add_prefix_space=False)
+    tok = PreTrainedTokenizerFast(tokenizer_object=tk, pad_token="<pad>", eos_token="</s>",
+                                  unk_token="<unk>")
+    torch.manual_seed(0)
+    model = GPT2LMHeadModel(GPT2Config(vocab_size=len(vocab), n_positions=64, n_embd=32,
+                                       n_layer=2, n_head=2, bos_token_id=1, eos_token_id=1,
+                                       pad_token_id=0))
+    model.save_pretrained(path); tok.save_pretrained(path)
+    return model.eval(), tok, vocab
+
+
+def test_reference_embedding_reads_the_label_tokens_fine_tuning_used(tmp_path):
+    from calib.models import extract_embeddings
+
+    model, tok, vocab = _space_sensitive_gpt2(tmp_path / "m")
+    label = LABELS[0]
+    spaced, bare = vocab["\u0120" + label], vocab[label]
+    assert spaced != bare
+    prompt = tok("book a flight")["input_ids"]
+
+    _, z_dec = extract_embeddings(model, tok, ["book a flight"], targets=[label],
+                                  max_input_len=16, max_target_len=4, as_numpy=False)
+    with torch.no_grad():
+        hidden = model(input_ids=torch.tensor([prompt + [spaced]]),
+                       output_hidden_states=True).hidden_states[-1]
+    assert torch.allclose(z_dec[0], hidden[0, -1], atol=1e-5)
+
+
+def test_teacher_forced_calibration_uses_the_label_tokens_fine_tuning_used(tmp_path):
+    from calib.eval import _teacher_forced_stats
+
+    model, tok, vocab = _space_sensitive_gpt2(tmp_path / "m")
+    cfg = _cfg(str(tmp_path / "m"), tmp_path, "self_critical")
+    labels = LABELS[:3]
+    _, _, _, first = _teacher_forced_stats(
+        model, tok, ["book a flight", "play some music", "what is my balance"], labels,
+        None, "decoder_only", torch.device("cpu"), cfg)
+    assert first.tolist() == [vocab["\u0120" + l] for l in labels]

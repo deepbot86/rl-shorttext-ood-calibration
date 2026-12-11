@@ -24,6 +24,7 @@ from typing import List, Optional, Tuple
 import numpy as np
 import torch
 
+from calib.framing import causal_target
 from calib.models.temp_head import masked_mean
 
 
@@ -96,7 +97,8 @@ def _causal_embeddings(
             cont_ids.append(g[0, len(pid):].tolist())
     else:
         cont_ids = [
-            tokenizer(t, max_length=max_target_len, truncation=True, add_special_tokens=False)["input_ids"]
+            tokenizer(causal_target(t), max_length=max_target_len, truncation=True,
+                      add_special_tokens=False)["input_ids"]
             for t in targets
         ]
         cont_ids = [c if len(c) > 0 else [pad_id] for c in cont_ids]

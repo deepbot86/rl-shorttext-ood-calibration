@@ -29,6 +29,7 @@ from calib.baselines.detectors import (
 )
 from calib.config import ExperimentConfig, empty_results, init_run, write_results
 from calib.data import TaskBundle, load_bundle
+from calib.framing import causal_target
 from calib.models import detect_family, extract_embeddings, load_temp_value_model
 
 logger = logging.getLogger(__name__)
@@ -190,7 +191,7 @@ def _teacher_forced_stats(base, tok, texts, targets, prefix, family, device, cfg
         for t, g in zip(texts, targets):
             pid = tok(f"{prefix} {t}".strip() if prefix else t, truncation=True,
                       max_length=cfg.max_input_len)["input_ids"]
-            gid = tok(g, truncation=True, max_length=cfg.max_target_len,
+            gid = tok(causal_target(g), truncation=True, max_length=cfg.max_target_len,
                       add_special_tokens=False)["input_ids"]
             if len(gid) == 0:
                 continue

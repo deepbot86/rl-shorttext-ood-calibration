@@ -29,7 +29,7 @@ from transformers import (
 
 from calib.config import ExperimentConfig
 from calib.data import TaskBundle, load_bundle
-from calib.framing import build_input
+from calib.framing import build_input, causal_target
 from calib.models import detect_family
 
 logger = logging.getLogger(__name__)
@@ -187,7 +187,7 @@ def _train_sft(cfg: ExperimentConfig, path: str, bundle: Optional[TaskBundle]) -
         def preprocess(ex):
             prompt = build_input(cfg.task_token, ex["text"], family)
             p_ids = tok(prompt, max_length=cfg.max_input_len, truncation=True)["input_ids"]
-            t_ids = tok(" " + ex["target"], max_length=cfg.max_target_len,
+            t_ids = tok(causal_target(ex["target"]), max_length=cfg.max_target_len,
                         truncation=True, add_special_tokens=False)["input_ids"] + [eos]
             return {"input_ids": p_ids + t_ids,
                     "labels": [-100] * len(p_ids) + t_ids}
