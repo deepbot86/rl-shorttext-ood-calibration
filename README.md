@@ -152,9 +152,7 @@ KL coefficient fixed and changes the policy-gradient estimator (`train.rl_algo`,
 
 Two differences follow from the estimators themselves: `grpo` draws `group_size` (4)
 samples per prompt, and the two clipped-ratio estimators take `ppo_epochs` (2) updates
-per batch and sample with dropout disabled, because importance ratios need a
-deterministic policy, whereas `self_critical` takes one update and samples with dropout
-on. All three score the update, and the KL penalty, without dropout.
+per batch where `self_critical` takes one. All three sample and score without dropout.
 
 The grid is 3 models (T5-base, Qwen2.5-0.5B, GPT-2) x 2 datasets x 3 estimators x 3
 seeds. Runs with a non-default estimator get their own run id
@@ -187,6 +185,21 @@ python scripts/make_tables.py runs/agg.csv tables      # main and decoder-only t
 python scripts/make_peft_table.py runs/agg.csv tables  # fine-tuning-regime ablation
 python scripts/make_significance.py runs/agg.csv tables  # paired t intervals over seeds
 ```
+
+Notes on what the numbers mean:
+
+- The Mahalanobis baseline and DARL use the same embedding: the mean encoder (or prompt)
+  state concatenated with the mean decoder (or response) state, with the gold label
+  teacher-forced for the ID reference set and the model's own greedy output at test time.
+- DARL's distance threshold `tau_d` is the 0.95 quantile of `d_min` over ID training
+  examples held out from the mixture fit.
+- MC-Dropout needs dropout in the model. Checkpoints trained without it (the default for
+  the Qwen, Llama-family and Pythia configurations) give identical passes, so the score
+  reduces to the entropy of the first label token.
+- Labels longer than `max_target_len` (12) tokens are truncated in fine-tuning and can
+  then never be matched exactly; fine-tuning logs them and records them in
+  `sft_meta.json`. Raising `max_target_len` needs new fine-tuned checkpoints: a cached
+  one trained with other settings is refused rather than reused.
 
 `aggregate.py` only reads completed runs and reports the mean and sample standard
 deviation over seeds. Its method comparison and the LaTeX tables use full fine-tuning and

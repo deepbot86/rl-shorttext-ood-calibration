@@ -45,11 +45,10 @@ def average_logprob_of_reference(
         dec_in = base.prepare_decoder_input_ids_from_labels(labels=lab)
         out = base(input_ids=input_ids.to(device), attention_mask=attention_mask.to(device),
                    decoder_input_ids=dec_in, use_cache=False, return_dict=True)
+        # the decoder input is the labels shifted right: logits[:, t] predicts lab[:, t]
         logp = torch.log_softmax(out.logits, dim=-1)
-        tgt = lab[:, 1:].contiguous()
-        logp = logp[:, :-1, :]
-        mask = (tgt != pad_id)
-        lp = logp.gather(-1, tgt.unsqueeze(-1)).squeeze(-1)
+        mask = (lab != pad_id)
+        lp = logp.gather(-1, lab.unsqueeze(-1)).squeeze(-1)
         return (lp * mask).sum(1) / mask.sum(1).clamp_min(1)
 
     # decoder-only: teacher-force prompt+ref per example

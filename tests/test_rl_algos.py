@@ -314,10 +314,10 @@ def test_reference_embedding_reads_the_label_tokens_fine_tuning_used(tmp_path):
 
     _, z_dec = extract_embeddings(model, tok, ["book a flight"], targets=[label],
                                   max_input_len=16, max_target_len=4, as_numpy=False)
-    with torch.no_grad():
-        hidden = model(input_ids=torch.tensor([prompt + [spaced]]),
+    with torch.no_grad():   # the label as fine-tuning wrote it: " label" then EOS
+        hidden = model(input_ids=torch.tensor([prompt + [spaced, tok.eos_token_id]]),
                        output_hidden_states=True).hidden_states[-1]
-    assert torch.allclose(z_dec[0], hidden[0, -1], atol=1e-5)
+    assert torch.allclose(z_dec[0], hidden[0, -2:].mean(0), atol=1e-5)
 
 
 def test_teacher_forced_calibration_uses_the_label_tokens_fine_tuning_used(tmp_path):
@@ -330,3 +330,13 @@ def test_teacher_forced_calibration_uses_the_label_tokens_fine_tuning_used(tmp_p
         model, tok, ["book a flight", "play some music", "what is my balance"], labels,
         None, "decoder_only", torch.device("cpu"), cfg)
     assert first.tolist() == [vocab["\u0120" + l] for l in labels]
+
+
+def test_teacher_forced_calibration_counts_the_eos_token(tmp_path):
+    from calib.eval import _teacher_forced_stats
+
+    model, tok, _ = _space_sensitive_gpt2(tmp_path / "m")
+    cfg = _cfg(str(tmp_path / "m"), tmp_path, "self_critical")
+    conf, correct, _, _ = _teacher_forced_stats(model, tok, ["book a flight"], [LABELS[0]], None,
+                                               "decoder_only", torch.device("cpu"), cfg)
+    assert len(conf) == len(correct) == 2          # one label token + EOS

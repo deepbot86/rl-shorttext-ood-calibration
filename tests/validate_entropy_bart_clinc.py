@@ -89,7 +89,7 @@ def main():
           f"(temp-scaled ECE={res['calibration'].get('ece_temp_scaled', float('nan')):.3f})")
     print(f"  selective:   AURC={res['selective']['aurc']:.3f}")
     print(f"  total wall-clock: {(time.time()-t0)/60:.1f} min")
-    print(f"  results.json -> runs/{cfg.exp_id}/results.json")
+    print(f"  results.json -> {cfg.output_root}/{cfg.exp_id}/results.json")
 
 
 if __name__ == "__main__":

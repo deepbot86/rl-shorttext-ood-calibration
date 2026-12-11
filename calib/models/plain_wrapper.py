@@ -94,8 +94,15 @@ class TempHeadModel(nn.Module):
             enc = base.get_encoder()(input_ids=input_ids, attention_mask=attention_mask, return_dict=True)
             return masked_mean(enc.last_hidden_state, attention_mask)
         out = base(input_ids=input_ids, attention_mask=attention_mask,
-                   output_hidden_states=True, return_dict=True, use_cache=False)
-        return masked_mean(out.hidden_states[-1], attention_mask)
+                   output_hidden_states=True, return_dict=True, use_cache=False,
+                   **mask_position_ids(base, attention_mask))
+        pool_mask = attention_mask
+        if self._tau_prompt_lengths is not None:   # tau == f(prompt) while scoring
+            ar = torch.arange(input_ids.size(1), device=input_ids.device).unsqueeze(0)
+            prompt = (ar < self._tau_prompt_lengths.to(input_ids.device).unsqueeze(1)).long()
+            pool_mask = attention_mask * prompt
+            pool_mask = torch.where(pool_mask.sum(1, keepdim=True) > 0, pool_mask, attention_mask)
+        return masked_mean(out.hidden_states[-1], pool_mask)
 
     def _predict_tau(self, input_ids, attention_mask):
         t01 = self.temperature_head(self._pool_for_tau(input_ids, attention_mask)).squeeze(-1)

@@ -180,7 +180,7 @@ class TrainConfig:
     init_kl_coef: float = 0.1
     target_kl: float = 0.1
     adap_kl_ctrl: bool = True
-    # SFT (cached + shared across methods/seeds per model x dataset)
+    # SFT (cached per model x dataset x seed, shared across methods)
     sft_epochs: int = 3
     sft_lr: float = 5e-5
     sft_batch_size: int = 16

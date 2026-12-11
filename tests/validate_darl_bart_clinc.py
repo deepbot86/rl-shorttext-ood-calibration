@@ -51,7 +51,7 @@ def main():
                   f"fpr95={bl[k]['near']['fpr95']:.3f}")
     print(f"  d_min <-> perplexity Spearman: {res['diagnostics']['spearman_dmin_ppl']}")
     print(f"  calibration ECE={res['calibration']['ece']:.3f}  AURC={res['selective']['aurc']:.3f}")
-    print(f"  wall-clock: {(time.time()-t0)/60:.1f} min -> runs/{cfg.exp_id}/results.json")
+    print(f"  wall-clock: {(time.time()-t0)/60:.1f} min -> {cfg.output_root}/{cfg.exp_id}/results.json")
 
 
 if __name__ == "__main__":

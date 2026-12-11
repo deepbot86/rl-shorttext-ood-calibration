@@ -14,6 +14,7 @@ import argparse
 import glob
 import json
 import os
+import sys
 from collections import defaultdict
 
 import numpy as np
@@ -33,13 +34,13 @@ def load_rows(runs_dir):
         bl = r.get("baselines", {}) or {}
 
         def near(d):
-            return (d or {}).get("near", {}).get("auroc") if d else None
+            return ((d or {}).get("near") or {}).get("auroc")
 
         def far(d):
-            return (d or {}).get("far", {}).get("auroc") if d else None
+            return ((d or {}).get("far") or {}).get("auroc")
 
         def fpr(d):
-            return (d or {}).get("near", {}).get("fpr95") if d else None
+            return ((d or {}).get("near") or {}).get("fpr95")
 
         cal = r.get("calibration", {}) or {}
         common = dict(model=model, dataset=dataset, seed=seed,
@@ -48,6 +49,12 @@ def load_rows(runs_dir):
                       aurc=(r.get("selective") or {}).get("aurc"),
                       accuracy=(r.get("quality") or {}).get("accuracy"),
                       trainable_pct=r.get("trainable_pct"))
+        # a distance run whose d_min scoring failed falls back to another score at
+        # evaluation; do not report that under the method's name
+        if method in ("distance_rl", "combined") and r.get("ood_primary_score") not in (None, "darl_dmin"):
+            print(f"skipping {rp}: primary score is {r.get('ood_primary_score')}, not darl_dmin",
+                  file=sys.stderr)
+            continue
         # the run's own primary method
         rows.append({**common, "method": method,
                      "near": r.get("ood", {}).get("auroc"),

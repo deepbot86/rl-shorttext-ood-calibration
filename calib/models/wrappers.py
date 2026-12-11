@@ -31,6 +31,7 @@ from transformers import AutoConfig
 from transformers.generation.logits_process import LogitsProcessorList
 from trl import AutoModelForCausalLMWithValueHead, AutoModelForSeq2SeqLMWithValueHead
 
+from calib.models.plain_wrapper import mask_position_ids
 from calib.models.temp_head import (
     PerSampleTemperatureLogitsProcessor,
     build_temperature_head,
@@ -150,6 +151,7 @@ class CausalTempValueHead(_TempHeadMixin, AutoModelForCausalLMWithValueHead):
         out = self.pretrained_model(
             input_ids=input_ids, attention_mask=attention_mask,
             output_hidden_states=True, return_dict=True, use_cache=False,
+            **mask_position_ids(self.pretrained_model, attention_mask),
         )
         hidden = out.hidden_states[-1]  # [B,T,D]
         pool_mask = attention_mask

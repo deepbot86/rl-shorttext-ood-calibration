@@ -48,6 +48,40 @@ def _is_complete(path: str) -> bool:
     return os.path.exists(os.path.join(path, "sft_meta.json"))
 
 
+def _recipe(cfg: ExperimentConfig) -> Dict:
+    """The settings that determine a fine-tuned checkpoint but are not in its cache key."""
+    return {"max_input_len": cfg.max_input_len, "max_target_len": cfg.max_target_len,
+            "sft_epochs": cfg.train.sft_epochs, "sft_lr": cfg.train.sft_lr,
+            "sft_batch_size": cfg.train.sft_batch_size, "task_token": cfg.task_token}
+
+
+def _check_cached_recipe(path: str, cfg: ExperimentConfig) -> None:
+    """Refuse a cached checkpoint that was fine-tuned with other settings. Checkpoints
+    written before the settings were recorded are accepted as they are."""
+    with open(os.path.join(path, "sft_meta.json")) as f:
+        meta = json.load(f)
+    diff = {k: (meta[k], v) for k, v in _recipe(cfg).items() if k in meta and meta[k] != v}
+    if diff:
+        raise RuntimeError(
+            f"cached fine-tuned checkpoint {path} was trained with different settings "
+            f"(cached, requested): {diff}. Delete it or point sft_cache_root elsewhere.")
+
+
+def truncated_labels(tok, targets, max_target_len: int, family: str) -> List[str]:
+    """Distinct labels that do not fit in `max_target_len` tokens. The model is trained
+    on, and can only generate, their truncated form, so exact-match accuracy and the
+    quality reward are 0 for these classes."""
+    out = []
+    for t in sorted(set(targets)):
+        if family == "encoder_decoder":
+            n = len(tok(text_target=t)["input_ids"])
+        else:
+            n = len(tok(causal_target(t), add_special_tokens=False)["input_ids"])
+        if n > max_target_len:
+            out.append(t)
+    return out
+
+
 # --------------------------------------------------------------------------- #
 # decoder-only causal collator
 # --------------------------------------------------------------------------- #
@@ -76,6 +110,12 @@ def run_sft(
     bundle: Optional[TaskBundle] = None,
     force: bool = False,
 ) -> str:
+    path = _run_sft(cfg, bundle, force)
+    _check_cached_recipe(path, cfg)
+    return path
+
+
+def _run_sft(cfg: ExperimentConfig, bundle: Optional[TaskBundle], force: bool) -> str:
     path = sft_checkpoint_path(cfg)
     if not force and _is_complete(path):
         logger.info("SFT cache hit: %s", path)
@@ -88,7 +128,7 @@ def run_sft(
     lock = path + ".lock"
     have_lock = False
     if not force:
-        for _ in range(900):  # wait up to ~30 min for another builder
+        for _ in range(5400):  # wait up to ~3 h for another builder
             try:
                 fd = os.open(lock, os.O_CREAT | os.O_EXCL | os.O_WRONLY)
                 os.close(fd)
@@ -157,6 +197,11 @@ def _train_sft(cfg: ExperimentConfig, path: str, bundle: Optional[TaskBundle]) -
         seed=cfg.seed,
     )
 
+    cut = truncated_labels(tok, id_train["target"], cfg.max_target_len, family)
+    if cut:
+        logger.warning("%d label(s) exceed max_target_len=%d tokens and are truncated; these "
+                       "classes cannot be predicted exactly: %s", len(cut), cfg.max_target_len, cut)
+
     if family == "encoder_decoder":
         model = AutoModelForSeq2SeqLM.from_pretrained(cfg.model, cache_dir=cfg.cache_dir)
         model.resize_token_embeddings(len(tok))
@@ -205,10 +250,13 @@ def _train_sft(cfg: ExperimentConfig, path: str, bundle: Optional[TaskBundle]) -
     os.makedirs(path, exist_ok=True)
     trainer.save_model(path)
     tok.save_pretrained(path)
-    with open(os.path.join(path, "sft_meta.json"), "w") as f:
+    # sft_meta.json marks the checkpoint complete for concurrent runs: write it in one step
+    meta_path = os.path.join(path, "sft_meta.json")
+    with open(meta_path + ".tmp", "w") as f:
         json.dump({"model": cfg.model, "family": family, "dataset": cfg.dataset,
                    "ft_regime": cfg.ft_regime, "seed": cfg.seed,
-                   "n_train": len(id_train), "task_token": cfg.task_token}, f, indent=2)
+                   "n_train": len(id_train), "truncated_labels": cut, **_recipe(cfg)}, f, indent=2)
+    os.replace(meta_path + ".tmp", meta_path)
     shutil.rmtree(os.path.join(path, "_ckpt"), ignore_errors=True)
     logger.info("Saved SFT checkpoint -> %s", path)
     return path

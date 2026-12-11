@@ -146,7 +146,7 @@ def main():
         print(f"dry run: {len(todo)} run(s) would be launched under {out_root}/ — nothing started")
         return
     cache_dir = spec_cfg(tier, specs[0], args.smoke).cache_dir if specs else "cache_dir"
-    state_path = Path(out_root) / "sweep_state.json"
+    state_path = Path(out_root) / ("sweep_state_smoke.json" if args.smoke else "sweep_state.json")
     state_path.parent.mkdir(parents=True, exist_ok=True)
 
     free = list(gpus)
@@ -180,6 +180,7 @@ def main():
             ok = (run_dir / "results.json").exists() and rc == 0
             dt = round((time.time() - t0) / 60, 1)
             if ok:
+                (run_dir / "FAILED").unlink(missing_ok=True)   # left by an earlier attempt
                 results["done"].append(exp_id)
                 print(f"[gpu{gpu}] DONE {exp_id} ({dt} min)")
             else:

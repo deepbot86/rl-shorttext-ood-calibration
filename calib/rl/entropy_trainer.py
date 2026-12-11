@@ -17,16 +17,15 @@ models alike. The policy-gradient estimator is selected by ``cfg.train.rl_algo``
 self_critical, grpo and reinforce_pp share the reward, the temperature head, the
 frozen SFT reference policy and the KL coefficient. Besides the advantage they differ
 in three ways that follow from the estimator: grpo draws G samples per prompt, the two
-clipped-ratio estimators take several updates per batch and sample with dropout off
-(importance ratios need a deterministic policy) while self_critical takes one and
-samples with dropout on, and reinforce_pp folds the KL penalty into the reward where
-the other two add it to the loss. Every estimator scores its update without dropout.
+clipped-ratio estimators take several updates per batch while self_critical takes one,
+and reinforce_pp folds the KL penalty into the reward where the other two add it to the
+loss. Every estimator samples and scores without dropout, so the update is computed
+under the distribution the samples were drawn from.
 
 tau fidelity: for encoder-decoder models tau = f(x), pooled from the encoder. For
-decoder-only models tau is f(prompt) at generation time. The self_critical and ppo
-scoring forwards see prompt+response and pool tau over the full sequence (an
-approximation); grpo and reinforce_pp restrict the pooling to the prompt, because
-their importance ratios need the exact sampling distribution.
+decoder-only models tau is f(prompt) at generation time, and the self_critical, grpo
+and reinforce_pp scoring forwards restrict the pooling to the prompt as well. Only the
+ppo (TRL) scoring forward pools tau over prompt+response (an approximation).
 """
 
 from __future__ import annotations
@@ -411,8 +410,27 @@ def _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
     return tok, rtok, mask
 
 
+def _score_sampled(model, ref_model, query_ids, query_attn, full_seqs, family, P,
+                   pad_id, eos_id, banned, off=0):
+    """`_token_logps` for sequences `generate` just sampled, under the distribution
+    it sampled from: for decoder-only models tau is pooled over the prompt only, as
+    at generation time. `ref_model=None` skips the reference."""
+    wrapped = [m for m in (model, ref_model) if m is not None]
+    if family == "decoder_only":
+        lengths = torch.full((full_seqs.size(0),), P, device=full_seqs.device)
+        for m in wrapped:
+            m.set_tau_prompt_lengths(lengths)
+    try:
+        return _token_logps(model, ref_model, query_ids, query_attn, full_seqs, family, P,
+                            pad_id, off=off, eos_id=eos_id, as_sampled=True, banned=banned)
+    finally:  # generate() pools tau over its own input
+        if family == "decoder_only":
+            for m in wrapped:
+                m.set_tau_prompt_lengths(None)
+
+
 def _seq_logprob_and_kl(model, ref_model, query_ids, query_attn, full_seqs,
-                        family, P, pad_id, off=0):
+                        family, P, pad_id, off=0, eos_id=None, banned=None):
     """Mean-token logprob of the sampled response under the policy (with grad) and
     the penalty for leaving the reference over those tokens (same forward).
 
@@ -426,8 +444,8 @@ def _seq_logprob_and_kl(model, ref_model, query_ids, query_attn, full_seqs,
     was_training = model.training
     model.eval()
     try:
-        tok, rtok, mask = _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
-                                       family, P, pad_id, off=off)
+        tok, rtok, mask = _score_sampled(model, ref_model, query_ids, query_attn, full_seqs,
+                                         family, P, pad_id, eos_id, banned, off=off)
     finally:
         model.train(was_training)
     logp = (tok * mask).sum(1) / mask.sum(1).clamp_min(1)
@@ -474,7 +492,8 @@ def _self_critical_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
                 output_scores=True, return_dict_in_generate=True)
     max_steps = cfg.smoke_rl_steps if cfg.smoke else 10 ** 9
     step = 0
-    model.train()
+    # sample from and score the same policy: no dropout, as at evaluation
+    model.eval()
 
     def _H_preds(out, P):
         sl = [s.to(device) for s in out.scores]
@@ -503,6 +522,7 @@ def _self_critical_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
             with torch.no_grad():
                 s_out = model.generate(input_ids=input_ids, attention_mask=attn, **s_kw)
                 g_out = model.generate(input_ids=input_ids, attention_mask=attn, **g_kw)
+            banned = banned_tokens(s_out.scores)
             H_s, preds_s = _H_preds(s_out, P)
             H_g, preds_g = _H_preds(g_out, P)
             q_s = np.array([1.0 if (not o and preds_s[i] == tgt[i]) else 0.0 for i, o in enumerate(is_ood)])
@@ -523,7 +543,9 @@ def _self_critical_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
             for i in range(0, B, mbs):
                 sl = slice(i, i + mbs)
                 logp, kl = _seq_logprob_and_kl(model, ref_model, input_ids[sl], attn[sl],
-                                               s_out.sequences[sl], family, P, pad_id, off=off)
+                                               s_out.sequences[sl], family, P, pad_id, off=off,
+                                               eos_id=eos_id,
+                                               banned={t: b[sl] for t, b in banned.items()})
                 loss_mb = (-(A_t[sl] * logp) + lambda_kl * kl).sum() / B
                 loss_mb.backward()
                 pg_acc += float((-(A_t[sl] * logp)).sum())
@@ -642,18 +664,9 @@ def _clipped_ratio_train(cfg, model, ref_model, tokenizer, family, rl_ds, device
     model.eval()
 
     def score(sl, seqs, input_ids, attn, P, banned, with_ref):
-        if family == "decoder_only":
-            lengths = torch.full((seqs[sl].size(0),), P, device=device)
-            model.set_tau_prompt_lengths(lengths)
-            ref_model.set_tau_prompt_lengths(lengths)
-        try:
-            return _token_logps(model, ref_model if with_ref else None, input_ids[sl], attn[sl],
-                                seqs[sl], family, P, pad_id, off=off, eos_id=eos_id,
-                                as_sampled=True, banned={t: b[sl] for t, b in banned.items()})
-        finally:  # generate() pools tau over its own input
-            if family == "decoder_only":
-                model.set_tau_prompt_lengths(None)
-                ref_model.set_tau_prompt_lengths(None)
+        return _score_sampled(model, ref_model if with_ref else None, input_ids[sl], attn[sl],
+                              seqs[sl], family, P, pad_id, eos_id,
+                              {t: b[sl] for t, b in banned.items()}, off=off)
 
     for epoch in range(1 if cfg.smoke else cfg.train.rl_epochs):
         for batch in loader:

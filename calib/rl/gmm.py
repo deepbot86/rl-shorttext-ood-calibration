@@ -95,7 +95,10 @@ class DualGMM:
     target: Optional[GMMScorer] = None
     tau_d: float = 0.0
 
-    def init_anchor(self, Z: np.ndarray, tau_quantile: float = 0.95) -> "DualGMM":
+    def init_anchor(self, Z: np.ndarray, tau_quantile: float = 0.95,
+                    Z_held_out: Optional[np.ndarray] = None) -> "DualGMM":
+        """Fit the anchor on Z and set tau_d to the `tau_quantile` of d_min over
+        `Z_held_out` (ID embeddings the anchor was not fit on; falls back to Z)."""
         Z = np.asarray(Z, dtype=np.float64)
         finite = np.isfinite(Z).all(axis=1)
         if not finite.all():
@@ -104,9 +107,17 @@ class DualGMM:
             Z = Z[finite]
         self.anchor = GMMScorer(self.n_components, self.reg_covar, self.seed).fit(Z)
         self.target = self.anchor.copy()
-        self.tau_d = float(np.quantile(self.anchor.d_min(Z), tau_quantile))
-        logger.info("DualGMM(full-dim, shared-cov): D=%d K=%d tau_d(q%.2f)=%.1f",
-                    Z.shape[1], len(self.anchor.means_), tau_quantile, self.tau_d)
+        Z_tau = Z
+        if Z_held_out is not None and len(Z_held_out) > 0:
+            Z_tau = np.asarray(Z_held_out, dtype=np.float64)
+            Z_tau = Z_tau[np.isfinite(Z_tau).all(axis=1)]
+            if len(Z_tau) == 0:
+                Z_tau = Z
+        in_sample = float(np.quantile(self.anchor.d_min(Z), tau_quantile))
+        self.tau_d = float(np.quantile(self.anchor.d_min(Z_tau), tau_quantile))
+        logger.info("DualGMM(full-dim, shared-cov): D=%d K=%d n_fit=%d tau_d(q%.2f)=%.1f "
+                    "on %d held-out (in-sample %.1f)", Z.shape[1], len(self.anchor.means_),
+                    len(Z), tau_quantile, self.tau_d, len(Z_tau) if Z_tau is not Z else 0, in_sample)
         return self
 
     def d_min(self, Z: np.ndarray, which: str = "dual") -> np.ndarray:

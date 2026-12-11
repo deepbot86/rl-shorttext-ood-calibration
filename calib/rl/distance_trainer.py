@@ -37,6 +37,7 @@ from calib.models.plain_wrapper import mask_position_ids
 from calib.models.temp_head import masked_mean
 from calib.rl.entropy_trainer import (
     PadCollator, _MapWrapper, _build_rl_dataset, _eos_mask, _seq_logprob_and_kl,
+    banned_tokens,
 )
 from calib.rl.gmm import DualGMM
 
@@ -44,9 +45,10 @@ logger = logging.getLogger(__name__)
 
 
 @torch.no_grad()
-def _embed_from_ids(base, query_ids, query_attn, full_seqs, family, pad_id, P):
+def _embed_from_ids(base, query_ids, query_attn, full_seqs, family, pad_id, P, eos_id=None):
     """Pooled [z_enc; z_dec] from token ids already in hand (no re-tokenization).
-    Runs in eval mode so dropout doesn't inflate distances vs the eval-mode anchor fit."""
+    Runs in eval mode so dropout doesn't inflate distances vs the eval-mode anchor fit.
+    The response is pooled through its first EOS, like the anchor embeddings."""
     was_training = base.training
     base.eval()
     try:
@@ -59,7 +61,11 @@ def _embed_from_ids(base, query_ids, query_attn, full_seqs, family, pad_id, P):
                        return_dict=True, use_cache=False)
             z_dec = masked_mean(out.decoder_hidden_states[-1], dmask)
         else:
-            amask = (full_seqs != pad_id).long()
+            # left-padded prompt, then the response up to and including its first EOS.
+            # (`!= pad_id` would drop that EOS for tokenizers whose pad is the EOS.)
+            gen = full_seqs[:, P:]
+            gmask = _eos_mask(gen, eos_id, gen.size(1), gen.device).long()
+            amask = torch.cat([query_attn.long(), gmask], dim=1)
             out = base(input_ids=full_seqs, attention_mask=amask,
                        output_hidden_states=True, return_dict=True, use_cache=False,
                        **mask_position_ids(base, amask))
@@ -73,6 +79,28 @@ def _embed_from_ids(base, query_ids, query_attn, full_seqs, family, pad_id, P):
     finally:
         if was_training:
             base.train()
+
+
+def _anchor_split(n_available: int, anchor_fit_size: int, held_out_size: int = 500):
+    """(#examples the anchor mixture is fit on, #held out for the tau_d quantile).
+    The held-out examples come on top of the fit set when the split is large enough,
+    otherwise a fifth of what is available is set aside."""
+    n_fit = min(anchor_fit_size, n_available)
+    n_held = min(held_out_size, n_available - n_fit)
+    if n_held < 100 and n_available > 1:        # too few left over for a quantile
+        n_held = max(1, n_available // 5)
+        n_fit = n_available - n_held
+    return n_fit, n_held
+
+
+def _accept_id_rollouts(rewards, is_id, running_mean, rate: float = 0.01):
+    """(mask of accepted roll-outs, updated running mean of ID rewards)."""
+    if is_id.any():
+        r_id = float(rewards[is_id].mean())
+        running_mean = r_id if running_mean is None else (1 - rate) * running_mean + rate * r_id
+    if running_mean is None:
+        return np.zeros_like(is_id), None
+    return is_id & (rewards > running_mean), running_mean
 
 
 def _distance_reward(d_min, H, q, is_ood, cfg, combined, tau_d):
@@ -145,9 +173,12 @@ def run_distance_rl(
                              smoke=cfg.smoke, smoke_size=cfg.smoke_size)
 
     # --- anchor GMM on ID-train embeddings (frozen) ---
-    id_tr = bundle.id_train
-    if len(id_tr) > anchor_fit_size:
-        id_tr = id_tr.shuffle(seed=cfg.seed).select(range(anchor_fit_size))
+    # The distance threshold tau_d is a quantile over ID examples the mixture was NOT
+    # fit on: with about as many fit points as embedding dimensions, in-sample
+    # distances are far smaller than those of any fresh ID input.
+    id_all = bundle.id_train.shuffle(seed=cfg.seed)
+    n_fit, n_held = _anchor_split(len(id_all), anchor_fit_size)
+    id_tr = id_all.select(range(n_fit + n_held))
     ze, zd = extract_embeddings(model, tokenizer, id_tr["text"], targets=id_tr["target"],
                                 prefix=cfg.task_token, max_input_len=cfg.max_input_len,
                                 max_target_len=cfg.max_target_len)
@@ -155,9 +186,10 @@ def run_distance_rl(
     gmm = DualGMM(n_components=cfg.distance.n_components, reg_covar=cfg.distance.reg_covar,
                   ema_alpha=cfg.distance.ema_alpha, dual=cfg.distance.dual_gmm,
                   use_ema=cfg.distance.use_ema, seed=cfg.seed, clamp=cfg.distance.clamp_dmin)
-    gmm.init_anchor(Z_id, tau_quantile=0.95)
+    gmm.init_anchor(Z_id[:n_fit], tau_quantile=0.95, Z_held_out=Z_id[n_fit:])
     if cfg.distance.tau_d <= 0:
         cfg.distance.tau_d = gmm.tau_d  # use the data-driven ID quantile
+    tau_d = cfg.distance.tau_d
 
     rl_ds = _build_rl_dataset(cfg, bundle, tokenizer, family)
     bs = min(cfg.train.batch_size, len(rl_ds))
@@ -184,9 +216,10 @@ def run_distance_rl(
                 output_scores=True, return_dict_in_generate=True)
     max_steps = cfg.smoke_rl_steps if cfg.smoke else 10 ** 9
     step = 0
-    ema_R = 0.0
+    ema_R = None
     accepted_buf: list = []
-    model.train()
+    # sample from and score the same policy: no dropout, as at evaluation
+    model.eval()
 
     def _H_preds(out, P):
         sl = [s.to(device) for s in out.scores]
@@ -215,18 +248,19 @@ def run_distance_rl(
             with torch.no_grad():
                 s_out = model.generate(input_ids=input_ids, attention_mask=attn, **s_kw)
                 g_out = model.generate(input_ids=input_ids, attention_mask=attn, **g_kw)
+            banned = banned_tokens(s_out.scores)
             H_s, preds_s = _H_preds(s_out, P)
             H_g, preds_g = _H_preds(g_out, P)
             q_s = np.array([1.0 if (not o and preds_s[i] == tgt[i]) else 0.0 for i, o in enumerate(is_ood)])
             q_g = np.array([1.0 if (not o and preds_g[i] == tgt[i]) else 0.0 for i, o in enumerate(is_ood)])
 
-            z_s = _embed_from_ids(base, input_ids, attn, s_out.sequences, family, pad_id, P)
-            z_g = _embed_from_ids(base, input_ids, attn, g_out.sequences, family, pad_id, P)
+            z_s = _embed_from_ids(base, input_ids, attn, s_out.sequences, family, pad_id, P, eos_id)
+            z_g = _embed_from_ids(base, input_ids, attn, g_out.sequences, family, pad_id, P, eos_id)
             d_s = gmm.d_min(z_s)
             d_g = gmm.d_min(z_g)
 
-            R_s = _distance_reward(d_s, H_s, q_s, is_ood, cfg, combined, gmm.tau_d)
-            R_g = _distance_reward(d_g, H_g, q_g, is_ood, cfg, combined, gmm.tau_d)
+            R_s = _distance_reward(d_s, H_s, q_s, is_ood, cfg, combined, tau_d)
+            R_g = _distance_reward(d_g, H_g, q_g, is_ood, cfg, combined, tau_d)
             A = R_s - R_g
             A = (A - A.mean()) / (A.std() + 1e-6)
             A_t = torch.tensor(A, dtype=torch.float32, device=device)
@@ -238,7 +272,9 @@ def run_distance_rl(
             for i in range(0, B, mbs):
                 sl = slice(i, i + mbs)
                 logp, kl = _seq_logprob_and_kl(model, ref_model, input_ids[sl], attn[sl],
-                                               s_out.sequences[sl], family, P, pad_id)
+                                               s_out.sequences[sl], family, P, pad_id,
+                                               eos_id=eos_id,
+                                               banned={t: b[sl] for t, b in banned.items()})
                 loss_mb = (-(A_t[sl] * logp) + lambda_kl * kl).sum() / B
                 loss_mb.backward()
                 kl_acc += float(kl.sum())
@@ -246,9 +282,10 @@ def run_distance_rl(
             opt.step()
             kl_mean = kl_acc / B
 
-            # accepted ID roll-outs (reward above running mean) -> EMA refresh + resync buffer
-            ema_R = 0.99 * ema_R + 0.01 * float(R_s.mean())
-            acc = idm & (R_s > ema_R)
+            # accepted ID roll-outs -> EMA refresh + resync buffer. An ID roll-out is
+            # accepted when its reward beats the running mean of ID rewards (started
+            # from the first batch). OOD rewards live on another scale and stay out.
+            acc, ema_R = _accept_id_rollouts(R_s, idm, ema_R)
             if acc.any():
                 gmm.ema_update(z_s[acc])
                 accepted_buf.append(z_s[acc])

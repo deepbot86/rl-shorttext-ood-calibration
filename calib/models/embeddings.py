@@ -112,6 +112,11 @@ def _causal_embeddings(
                       add_special_tokens=False)["input_ids"]
             for t in targets
         ]
+        # fine-tuning ends the label with EOS, and so does a generated continuation unless
+        # the label fills the whole budget (generation stops at max_target_len tokens)
+        if tokenizer.eos_token_id is not None:
+            cont_ids = [c + [tokenizer.eos_token_id] if len(c) < max_target_len else c
+                        for c in cont_ids]
         cont_ids = [c if len(c) > 0 else [pad_id] for c in cont_ids]
 
     full, prompt_lens, cont_lens = [], [], []
@@ -162,7 +167,7 @@ def extract_embeddings(
     enc_dec = _is_enc_dec(base)
 
     if prefix:
-        texts = [f"{prefix} {t}" for t in texts]
+        texts = [f"{prefix} {t}".strip() for t in texts]
 
     z_enc_all, z_dec_all = [], []
     for i in range(0, len(texts), batch_size):
