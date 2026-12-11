@@ -232,7 +232,9 @@ class ExperimentConfig:
         method = self.method
         if method == "entropy_rl" and self.train.rl_algo not in ("self_critical", "reinforce"):
             method = f"{method}-{self.train.rl_algo}"
-        return f"{self.model_alias}__{self.dataset}__{method}__{self.ft_regime}__s{self.seed}"
+        run_id = f"{self.model_alias}__{self.dataset}__{method}__{self.ft_regime}__s{self.seed}"
+        # a smoke run must never be mistaken for the completed real run
+        return f"smoke__{run_id}" if self.smoke else run_id
 
     @property
     def run_dir(self) -> Path:

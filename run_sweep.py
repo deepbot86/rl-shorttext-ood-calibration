@@ -52,8 +52,8 @@ def expand_specs(tier: dict):
     return specs
 
 
-def spec_cfg(tier: dict, spec: dict):
-    return config_for_run(tier.get("base"), **spec)
+def spec_cfg(tier: dict, spec: dict, smoke: bool = False):
+    return config_for_run(tier.get("base"), smoke=smoke, **spec)
 
 
 def env_for(gpu: int, cache_dir: str, offline: bool):
@@ -115,7 +115,7 @@ def main():
     gpus = [int(g) for g in args.gpus.split(",")] if args.gpus else list(range(8))
     specs = expand_specs(tier)
 
-    ids = [spec_cfg(tier, s).exp_id for s in specs]
+    ids = [spec_cfg(tier, s, args.smoke).exp_id for s in specs]
     if len(set(ids)) != len(ids):
         dup = sorted({i for i in ids if ids.count(i) > 1})
         raise SystemExit(f"config resolves several runs to the same run id: {dup[:3]}")
@@ -124,7 +124,7 @@ def main():
     todo = []
     done0 = 0
     for spec in specs:
-        cfg = spec_cfg(tier, spec)
+        cfg = spec_cfg(tier, spec, args.smoke)
         rp = Path(cfg.output_root) / cfg.exp_id / "results.json"
         if rp.exists():
             try:
@@ -139,13 +139,13 @@ def main():
 
     print(f"sweep: {len(specs)} total | {done0} already complete | {len(todo)} to run "
           f"| {len(gpus)} GPUs {gpus}{' | SMOKE' if args.smoke else ''}")
-    out_root = spec_cfg(tier, specs[0]).output_root if specs else "runs"
+    out_root = spec_cfg(tier, specs[0], args.smoke).output_root if specs else "runs"
     if args.dry_run:
         for spec, exp_id, run_dir in todo:
             print(f"  {run_dir}")
         print(f"dry run: {len(todo)} run(s) would be launched under {out_root}/ — nothing started")
         return
-    cache_dir = spec_cfg(tier, specs[0]).cache_dir if specs else "cache_dir"
+    cache_dir = spec_cfg(tier, specs[0], args.smoke).cache_dir if specs else "cache_dir"
     state_path = Path(out_root) / "sweep_state.json"
     state_path.parent.mkdir(parents=True, exist_ok=True)
 
@@ -176,7 +176,7 @@ def main():
             if rc is None:
                 continue
             log.close()
-            run_dir = Path(spec_cfg(tier, spec).output_root) / exp_id
+            run_dir = Path(spec_cfg(tier, spec, args.smoke).output_root) / exp_id
             ok = (run_dir / "results.json").exists() and rc == 0
             dt = round((time.time() - t0) / 60, 1)
             if ok:

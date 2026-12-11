@@ -64,13 +64,14 @@ AdamW, which needs `bitsandbytes` and a CUDA GPU. OLMo-2 (`configs/tier_olmo.yam
 ## Checking the installation
 
 ```bash
-pytest tests/test_sweep_configs.py tests/test_rl_algos.py
+pytest tests/test_sweep_configs.py tests/test_rl_algos.py tests/test_pipeline_consistency.py
 ```
 
 These run on CPU in under a minute without downloading anything: they check that every
-config expands to the expected runs and train the `self_critical`, `grpo` and
+config expands to the expected runs, train the `self_critical`, `grpo` and
 `reinforce_pp` estimators for a few steps on tiny randomly initialised encoder-decoder
-and decoder-only models.
+and decoder-only models, and check that fine-tuning, calibration and evaluation tokenise,
+pad and pool the same way.
 
 To list the runs of a grid without launching anything:
 
@@ -86,7 +87,9 @@ CUDA_VISIBLE_DEVICES=0 python train_eval.py --tier configs/tier3_rlalgo.yaml \
     --smoke --output-root runs_tier3_smoke
 ```
 
-`run_sweep.py --smoke` does the same for every run of a grid.
+`run_sweep.py --smoke` does the same for every run of a grid. Smoke runs get a `smoke__`
+prefix on their run id and are ignored by `aggregate.py`, so they cannot be taken for
+results.
 
 ## Experiments
 
@@ -149,8 +152,9 @@ KL coefficient fixed and changes the policy-gradient estimator (`train.rl_algo`,
 
 Two differences follow from the estimators themselves: `grpo` draws `group_size` (4)
 samples per prompt, and the two clipped-ratio estimators take `ppo_epochs` (2) updates
-per batch with dropout disabled, because importance ratios need a deterministic policy,
-whereas `self_critical` takes one update with dropout on.
+per batch and sample with dropout disabled, because importance ratios need a
+deterministic policy, whereas `self_critical` takes one update and samples with dropout
+on. All three score the update, and the KL penalty, without dropout.
 
 The grid is 3 models (T5-base, Qwen2.5-0.5B, GPT-2) x 2 datasets x 3 estimators x 3
 seeds. Runs with a non-default estimator get their own run id

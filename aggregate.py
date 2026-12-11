@@ -26,6 +26,8 @@ def load_rows(runs_dir):
             r = json.loads(open(rp).read())
         except Exception:
             continue
+        if (r.get("config") or {}).get("smoke"):
+            continue                    # 50-example smoke runs are not results
         model, dataset, method = r.get("model"), r.get("dataset"), r.get("method")
         seed = r.get("seed")
         bl = r.get("baselines", {}) or {}

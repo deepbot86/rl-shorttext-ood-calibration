@@ -32,6 +32,13 @@ def _base(model):
     return getattr(model, "pretrained_model", model)
 
 
+def _real_positions(hidden, mask):
+    """Drop the virtual-token positions a prompt-tuned model prepends, so `hidden`
+    lines up with the token mask again."""
+    extra = hidden.size(1) - mask.size(1)
+    return hidden[:, extra:] if extra > 0 else hidden
+
+
 def _is_enc_dec(base) -> bool:
     return bool(getattr(base.config, "is_encoder_decoder", False))
 
@@ -59,6 +66,9 @@ def _enc_dec_embeddings(
         labels = lab["input_ids"].to(device)
 
     pad_id = tokenizer.pad_token_id
+    # decoder input = [start] + labels, EOS included for every row. Shifting the padded
+    # label matrix as it is would drop the last column, i.e. the EOS of the longest row.
+    labels = torch.cat([labels, labels.new_full((labels.size(0), 1), pad_id)], dim=1)
     dec_in = base.prepare_decoder_input_ids_from_labels(labels=labels)
     dec_mask = (dec_in != pad_id).long()
 
@@ -67,8 +77,9 @@ def _enc_dec_embeddings(
         decoder_input_ids=dec_in, output_hidden_states=True, return_dict=True,
         use_cache=False,
     )
-    z_enc = masked_mean(out.encoder_last_hidden_state, enc["attention_mask"])
-    z_dec = masked_mean(out.decoder_hidden_states[-1], dec_mask)
+    z_enc = masked_mean(_real_positions(out.encoder_last_hidden_state, enc["attention_mask"]),
+                        enc["attention_mask"])
+    z_dec = masked_mean(_real_positions(out.decoder_hidden_states[-1], dec_mask), dec_mask)
     return z_enc, z_dec
 
 
@@ -118,7 +129,7 @@ def _causal_embeddings(
 
     out = base(input_ids=input_ids, attention_mask=attn,
                output_hidden_states=True, return_dict=True, use_cache=False)
-    hidden = out.hidden_states[-1]  # [B,T,D]
+    hidden = _real_positions(out.hidden_states[-1], attn)  # [B,T,D]
 
     ar = torch.arange(T, device=device).unsqueeze(0)
     plens = torch.tensor(prompt_lens, device=device).unsqueeze(1)

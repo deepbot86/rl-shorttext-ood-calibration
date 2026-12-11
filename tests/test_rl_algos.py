@@ -169,13 +169,15 @@ def test_training_updates_the_policy_and_saves_a_loadable_checkpoint(family, alg
 @pytest.mark.parametrize("algo", ["self_critical", "grpo", "reinforce_pp"])
 def test_head_learns_a_higher_temperature_for_ood_than_for_id_inputs(algo, tmp_path):
     """With an entropy-only reward (low entropy on ID, high on OOD) and only the
-    temperature head trainable, every estimator must separate the two input types."""
+    temperature head trainable, every estimator must separate the two input types.
+    reinforce_pp has no per-prompt baseline (only the batch mean), so its gradient is
+    much noisier and it gets more steps."""
     from transformers import AutoTokenizer
     from calib.models import load_temp_value_model
 
     sft_path = _save_tiny_checkpoint("encoder_decoder", tmp_path / "sft")
     cfg = _cfg(sft_path, tmp_path, algo)
-    cfg.smoke, cfg.seed, cfg.train.rl_epochs = False, 2, 10
+    cfg.smoke, cfg.seed, cfg.train.rl_epochs = False, 2, 120 if algo == "reinforce_pp" else 10
     cfg.train.warmup_head_steps = 10 ** 6
     cfg.entropy.lambda_q, cfg.entropy.lambda_c, cfg.entropy.lambda_e = 0.0, 1.0, 1.0
     torch.manual_seed(2)

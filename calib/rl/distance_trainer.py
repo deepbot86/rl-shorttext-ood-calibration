@@ -33,6 +33,7 @@ from calib.baselines.detectors import batch_logit_scores
 from calib.config import ExperimentConfig
 from calib.data import TaskBundle, load_bundle
 from calib.models import detect_family, extract_embeddings, load_temp_value_model
+from calib.models.plain_wrapper import mask_position_ids
 from calib.models.temp_head import masked_mean
 from calib.rl.entropy_trainer import (
     PadCollator, _MapWrapper, _build_rl_dataset, _eos_mask, _seq_logprob_and_kl,
@@ -60,7 +61,8 @@ def _embed_from_ids(base, query_ids, query_attn, full_seqs, family, pad_id, P):
         else:
             amask = (full_seqs != pad_id).long()
             out = base(input_ids=full_seqs, attention_mask=amask,
-                       output_hidden_states=True, return_dict=True, use_cache=False)
+                       output_hidden_states=True, return_dict=True, use_cache=False,
+                       **mask_position_ids(base, amask))
             hidden = out.hidden_states[-1]
             T = full_seqs.size(1)
             ar = torch.arange(T, device=full_seqs.device).unsqueeze(0)

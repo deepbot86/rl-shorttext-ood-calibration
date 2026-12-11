@@ -31,6 +31,7 @@ from calib.config import ExperimentConfig, empty_results, init_run, write_result
 from calib.data import TaskBundle, load_bundle
 from calib.framing import causal_target
 from calib.models import detect_family, extract_embeddings, load_temp_value_model
+from calib.models.plain_wrapper import peft_prompt_offset
 
 logger = logging.getLogger(__name__)
 
@@ -185,9 +186,13 @@ def _teacher_forced_stats(base, tok, texts, targets, prefix, family, device, cfg
             correct = (pred == lab) & mask
             tok_conf.extend(conf[mask].cpu().numpy().tolist())
             tok_correct.extend(correct[mask].float().cpu().numpy().tolist())
-            first_logits.append(logits[:, 0, :].float().cpu().numpy())
-            first_labels.extend(lab[:, 0].cpu().numpy().tolist())
+            # BART labels start with a constant BOS: use the first token that varies
+            k = int(tok.bos_token_id is not None and lab.size(1) > 1
+                    and bool((lab[:, 0] == tok.bos_token_id).all()))
+            first_logits.append(logits[:, k, :].float().cpu().numpy())
+            first_labels.extend(lab[:, k].cpu().numpy().tolist())
     else:  # decoder-only, per-example to keep position alignment simple
+        off = peft_prompt_offset(base, family)   # prompt tuning prepends virtual tokens
         for t, g in zip(texts, targets):
             pid = tok(f"{prefix} {t}".strip() if prefix else t, truncation=True,
                       max_length=cfg.max_input_len)["input_ids"]
@@ -196,10 +201,10 @@ def _teacher_forced_stats(base, tok, texts, targets, prefix, family, device, cfg
             if len(gid) == 0:
                 continue
             full = torch.tensor([pid + gid], device=device)
-            logits = base(input_ids=full, return_dict=True).logits[0].float()  # [L,V]
-            # logits[k] predicts token k+1; target token j sits at index len(pid)+j
+            logits = base(input_ids=full, return_dict=True).logits[0].float()  # [off+L,V]
+            # logits[off+k] predicts token k+1; target token j sits at index len(pid)+j
             for j, gtok in enumerate(gid):
-                pos = len(pid) + j - 1
+                pos = off + len(pid) + j - 1
                 if pos < 0:
                     continue
                 dist = torch.softmax(logits[pos], -1)

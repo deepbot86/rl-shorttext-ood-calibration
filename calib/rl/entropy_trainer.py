@@ -17,9 +17,10 @@ models alike. The policy-gradient estimator is selected by ``cfg.train.rl_algo``
 self_critical, grpo and reinforce_pp share the reward, the temperature head, the
 frozen SFT reference policy and the KL coefficient. Besides the advantage they differ
 in three ways that follow from the estimator: grpo draws G samples per prompt, the two
-clipped-ratio estimators take several updates per batch with dropout off (importance
-ratios need a deterministic policy) while self_critical takes one with dropout on, and
-the KL penalty is estimated as in each method's formulation.
+clipped-ratio estimators take several updates per batch and sample with dropout off
+(importance ratios need a deterministic policy) while self_critical takes one and
+samples with dropout on, and reinforce_pp folds the KL penalty into the reward where
+the other two add it to the loss. Every estimator scores its update without dropout.
 
 tau fidelity: for encoder-decoder models tau = f(x), pooled from the encoder. For
 decoder-only models tau is f(prompt) at generation time. The self_critical and ppo
@@ -89,11 +90,12 @@ class _MapWrapper(torch.utils.data.Dataset):
 
 
 def _build_rl_dataset(cfg, bundle, tokenizer, family):
+    # the hub stores these train splits grouped by intent: draw the subset at random
     n_id = min(cfg.id_sample_size, len(bundle.id_train))
-    id_ds = bundle.id_train.select(range(n_id))
+    id_ds = bundle.id_train.shuffle(seed=cfg.seed).select(range(n_id))
     ood_pool = bundle.ood_train
     n_ood = min(n_id, len(ood_pool)) if ood_pool is not None else 0
-    ood_ds = ood_pool.select(range(n_ood)) if n_ood else None
+    ood_ds = ood_pool.shuffle(seed=cfg.seed).select(range(n_ood)) if n_ood else None
 
     def to_rows(ds):
         rows = []
@@ -330,12 +332,9 @@ def _token_logp(logits, targets, pad_id):
 
 
 def _accepts_position_ids(model) -> bool:
-    import inspect
+    from calib.models.plain_wrapper import mask_position_ids
     base = getattr(model, "pretrained_model", model)
-    try:
-        return "position_ids" in inspect.signature(base.forward).parameters
-    except (TypeError, ValueError):
-        return False
+    return bool(mask_position_ids(base, torch.ones(1, 1, dtype=torch.long)))
 
 
 _BANNED_LOGIT = -1e3   # generation scores at or below this were masked out by a logits processor
@@ -415,13 +414,24 @@ def _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
 def _seq_logprob_and_kl(model, ref_model, query_ids, query_attn, full_seqs,
                         family, P, pad_id, off=0):
     """Mean-token logprob of the sampled response under the policy (with grad) and
-    a single-sample KL(policy||ref) estimate over those tokens (consistent forward)."""
-    tok, rtok, mask = _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
-                                   family, P, pad_id, off=off)
-    denom = mask.sum(1).clamp_min(1)
-    logp = (tok * mask).sum(1) / denom
-    kl = ((tok - rtok) * mask).sum(1) / denom
-    return logp, kl
+    the penalty for leaving the reference over those tokens (same forward).
+
+    The penalty is `reference_kl`, not the plain log-ratio log(pi/pi_ref): with the
+    reference frozen the log-ratio has the gradient of logp itself, so as a loss term
+    it only shifts the advantage by a constant and never pulls the policy back.
+
+    The policy is scored without dropout, like the reference. Otherwise the ratio to
+    the reference is dropout noise even when the two are identical, and the penalty,
+    which is exponential in that ratio, swamps the reward gradient."""
+    was_training = model.training
+    model.eval()
+    try:
+        tok, rtok, mask = _token_logps(model, ref_model, query_ids, query_attn, full_seqs,
+                                       family, P, pad_id, off=off)
+    finally:
+        model.train(was_training)
+    logp = (tok * mask).sum(1) / mask.sum(1).clamp_min(1)
+    return logp, reference_kl(tok, rtok, mask)
 
 
 def _build_optimizer(cfg, model):

@@ -19,6 +19,8 @@ from typing import Dict, List, Optional
 import numpy as np
 import torch
 
+from calib.models.plain_wrapper import mask_position_ids
+
 logger = logging.getLogger(__name__)
 
 
@@ -111,44 +113,44 @@ def fit_temperature(
 def mc_dropout_predictive_entropy(
     model, input_ids, attention_mask, decoder_start_id=None, n_passes: int = 10
 ) -> np.ndarray:
-    """Predictive entropy of the first-step distribution under MC-Dropout.
+    """Predictive entropy of the first label token's distribution under MC-Dropout.
 
-    Enables dropout at inference, runs `n_passes` stochastic forward passes,
-    averages the first-step softmax, and returns its entropy per example
-    (higher => more OOD). First-step is cheap and a standard proxy.
+    Runs `n_passes` stochastic forward passes with dropout active, averages the
+    softmax over the first label token, and returns its entropy per example
+    (higher => more OOD). One step is cheap and a standard proxy.
     """
     base = getattr(model, "pretrained_model", model)
     was_training = base.training
-
-    def _enable_dropout(m):
-        for mod in m.modules():
-            if mod.__class__.__name__.startswith("Dropout"):
-                mod.train()
-
-    base.eval()
-    _enable_dropout(base)
+    # train mode, not just the nn.Dropout modules: BART and OPT apply dropout through
+    # nn.functional.dropout(training=self.training). These models have no batch norm.
+    base.train()
 
     enc_dec = bool(getattr(base.config, "is_encoder_decoder", False))
     B = input_ids.size(0)
-    probs_sum = None
-    for _ in range(n_passes):
+    try:
         if enc_dec:
             if decoder_start_id is None:
                 decoder_start_id = base.config.decoder_start_token_id
             dec_in = torch.full((B, 1), decoder_start_id, device=input_ids.device)
-            out = base(input_ids=input_ids, attention_mask=attention_mask,
-                       decoder_input_ids=dec_in)
-            step_logits = out.logits[:, -1, :]
-        else:
-            out = base(input_ids=input_ids, attention_mask=attention_mask)
-            step_logits = out.logits[:, -1, :]
-        p = torch.softmax(step_logits.float(), dim=-1)
-        probs_sum = p if probs_sum is None else probs_sum + p
+            # BART always emits a forced BOS first; condition on it so the step that
+            # is scored is the first label token
+            forced_bos = getattr(base.config, "forced_bos_token_id", None)
+            if forced_bos is None:
+                forced_bos = getattr(base.generation_config, "forced_bos_token_id", None)
+            if forced_bos is not None:
+                dec_in = torch.cat([dec_in, torch.full_like(dec_in, forced_bos)], dim=1)
+            kw = dict(decoder_input_ids=dec_in)
+        else:   # the last column is the last prompt token only if padding is on the left
+            kw = mask_position_ids(base, attention_mask)
+        probs_sum = None
+        for _ in range(n_passes):
+            out = base(input_ids=input_ids, attention_mask=attention_mask, **kw)
+            p = torch.softmax(out.logits[:, -1, :].float(), dim=-1)
+            probs_sum = p if probs_sum is None else probs_sum + p
+    finally:
+        base.train(was_training)
     mean_p = (probs_sum / n_passes).clamp_min(1e-12)
     pred_entropy = -(mean_p * mean_p.log()).sum(-1)
-
-    if not was_training:
-        base.eval()
     return pred_entropy.detach().cpu().numpy()
 
 
