@@ -1,5 +1,11 @@
 # Calibrating Short-Text Generative Models for OOD Detection with Reinforcement Learning
 
+<p align="center">
+  <a href="paper/fig1_teaser_col.pdf">
+    <img src="assets/fig1_teaser_col.png" width="560" alt="Figure 1: Entropy-RL uses mean token entropy and DARL uses distance to a stored Gaussian mixture to decide when to answer (set an alarm) or abstain (write a haiku).">
+  </a>
+</p>
+
 Experiment code for RL-based calibration of small generative language models on short
 text (intent / query classification framed as generation). A model is first fine-tuned
 on in-distribution (ID) data, then post-trained with a calibration reward so that a score
