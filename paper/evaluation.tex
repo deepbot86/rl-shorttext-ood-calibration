@@ -3,152 +3,260 @@
 % Inputs paper/table_main.tex, paper/table_decoder.tex and the paper/fig_*.pdf.
 % ===========================================================================
 
-% Use natural vertical spacing in this float-heavy section: collect leftover
-% space as a single gap at the column bottom instead of stretching glue
-% between the figure, caption, and paragraphs (the cause of mid-column gaps).
-\raggedbottom
-
 \section{Experimental Setup}
-\label{sec:setup}
+\label{sec:experimental_setup}
 
-\paragraph{Task and framing.} We study \emph{short-text} OOD calibration for generative
-models: each input is a short utterance (median 5--11 whitespace tokens) and the model
-generates a label as a string. A method must (i) detect out-of-distribution inputs and
-(ii) stay calibrated and selectively generate (answer when confident, abstain when not),
-\emph{without} a bolt-on detector.
+\paragraph{Task and datasets.}
+We evaluate intent label generation on CLINC150,
+Banking77, and MASSIVE (en-US).
+CLINC150 provides a dedicated out-of-scope split.
+For each seed, we randomly hold out 27 of 77
+Banking77 intents and 20 of 60 MASSIVE intents
+from supervised fine-tuning (SFT).
 
-\paragraph{Datasets and OOD protocol.} We use CLINC150 (150 intents, with its built-in
-out-of-scope class) and Banking77 (77 fine-grained intents; we train on a fixed
-50-intent subset and hold out the remaining 27 as near-OOD). We evaluate \textbf{near-OOD}
-(semantic shift: OOS / held-out intents) and \textbf{far-OOD} (different task, length
-matched: TREC, SST-2, ATIS). Splits are seed-fixed and identical across methods.
+\paragraph{Supervision and evaluation.}
+RL post-training uses 1,000 ID utterances and
+1,000 labeled near-OOD utterances per benchmark,
+except on CLINC150, where only 250 near-OOD
+training examples are available.
+We report far-OOD transfer in the optimizer
+ablation (Table~\ref{tab:rlalgo}), using 600
+examples per benchmark drawn from TREC and
+SST-2 for CLINC150, and ATIS and the CLINC150
+out-of-scope split for Banking77.
 
-\paragraph{Models.} All backbone models are documented in  Section~\ref{sec:pretraining}. All are SFT'd on in-distribution data only,
-then post-trained with each calibrator.
-
-\paragraph{Baselines.} MSP~\cite{hendrycks2017a}, temperature scaling, energy score,
-MC-Dropout~\cite{gal2016dropout}, and the static Mahalanobis / RMD detector of
-\citet{ren2023ood_selective_generation}.
-
-\paragraph{Metrics and protocol.} AUROC, AUPR, FPR@95 for detection; ECE and Inf-ECE
-(Appendix~\ref{app:inf-ece}) for calibration; AURC for selective generation; task
-accuracy for the ID-quality safety check. Every configuration is run with \textbf{3 random
-seeds}; we report mean$\pm$std. RL post-training uses a self-critical objective with a
-KL-to-reference penalty; the 1.5B model (OLMo-2) is fine-tuned with 8-bit paged Adam and
-gradient checkpointing for SFT and bf16 for RL to fit a single 24\,GB GPU.
-
-\section{Results}
-\label{sec:results}
+\paragraph{Methods and baselines.}
+For each of nine backbones
+(Table~\ref{tab:backbones}), all methods share
+an ID-only SFT checkpoint.
+We train Entropy-RL and DARL with GRPO.
+Combined adds the OOD entropy bonus to the DARL
+reward, uses self-critical training, and retains
+the anchor distance at inference.
+We compare against four post-hoc OOD detectors:
+maximum softmax probability (MSP)~\citep{hendrycks2017a},
+Energy~\citep{liu2020energy},
+MC-Dropout~\citep{gal2016dropout}, and
+Mahalanobis distance~\citep{ren2023ood_selective_generation}. 
+MC-Dropout averages the predicted distribution for the
+first label token over ten training-mode passes, then
+computes the entropy of the result.
+Without dropout, this reduces to first-token entropy.
+The static detector
+fits one Gaussian to 2,000 ID embeddings, whereas DARL
+uses four components. The comparison therefore changes
+both the reference distribution and the training objective.
 
 \input{paper/table_main.tex}
 
-\paragraph{Main results.} Table~\ref{tab:main} shows a clear, architecture-dependent
-pattern. On \emph{encoder--decoder} models, the distance-based calibrator DARL matches
-the strong static Mahalanobis detector (e.g.\ both 0.967 near-OOD AUROC on BART/CLINC150)
-while requiring \emph{no separate inference module}, and edges it on FPR@95. On
-\emph{decoder-only} models the picture flips: embedding-distance methods degrade sharply
-(decoder-only hidden states are poorly structured for Mahalanobis, $\sim$0.62--0.81 AUROC),
-whereas \textbf{Entropy-RL is the strongest method}, beating every baseline on
-Qwen2.5-0.5B (0.964 vs.\ MSP 0.953 on CLINC150; 0.868 vs.\ 0.858 on Banking77). Both
-calibrators preserve ID accuracy (within $\sim$1.5 points of SFT) and do not worsen ECE.
+\paragraph{Metrics.}
+We report AUROC, expected calibration error
+(ECE)~\citep{naeini2015obtaining,guo2017calibration},
+and ID accuracy (mean exact match $Q(x,y)$ for greedily
+decoded intent labels).
+For DARL and Combined, we compute AUROC directly
+from the frozen anchor distance.
+Results are reported as mean$\pm$std over five
+seeds (three for the optimizer ablation), with
+identical splits across methods within each seed.
+Appendix~\ref{app:experimental_details} provides
+the complete experimental protocol.
+% \section{Experimental Setup}
+% \label{sec:setup}
 
-\begin{figure}[!ht]\centering
-  \includegraphics[width=\columnwidth]{paper/fig_roc.pdf}
-  \caption{Near-OOD ROC. Distance ($d_{\min}$) leads on the encoder--decoder model;
-  entropy leads on the decoder-only model --- the two calibrators are complementary across
-  architectures.}
-  \label{fig:roc}
+% \paragraph{Task and data.} Each input is a short utterance (median 5--11 whitespace tokens)
+% and the model generates a label as a string. We use CLINC150~\cite{larson2019clinc150} (150 intents, with its built-in
+% out-of-scope class), Banking77~\cite{casanueva-etal-2020-efficient} (77 fine-grained intents; we train on a 50-intent subset and hold out the remaining 27 as near-OOD), and MASSIVE
+% en-US~\cite{fitzgerald2022massive} (60 voice-assistant intents, median 6 words; we
+% train on a 40-intent subset and hold out the remaining 20 as near-OOD).
+% We evaluate
+% \textbf{near-OOD} (semantic shift: out-of-scope / held-out intents) and \textbf{far-OOD} (different
+% task or domain: TREC~\cite{li-roth-2002-learning}, SST-2~\cite{socher-etal-2013-recursive},
+% ATIS~\cite{hemphill-etal-1990-atis}; TREC and ATIS are length matched, SST-2 sentences are
+% longer); the main tables report near-OOD and Table~\ref{tab:rlalgo} adds far-OOD. Splits are seed-fixed and identical across methods.
+
+% \paragraph{Models and baselines.} The backbones are those of Section~\ref{sec:pretraining};
+% all are fine-tuned on in-distribution data only, then post-trained with each calibrator:
+% Entropy-RL, DARL, and \emph{Combined}, which adds the entropy calibrator's OOD reward to the
+% DARL reward and scores with $d_{\min}$. RL post-training needs only up to 1{,}000 OOD-labeled training utterances (250 on CLINC150) from the out-of-scope class or the held-out intents; near-OOD test utterances are different utterances from the same pool, and the far-OOD datasets are never used in training (Appendix~\ref{app:eval_training}). The baselines are label-free scores on the same backbone. We
+% compare against MSP~\cite{hendrycks2017a}, energy
+% score~\cite{liu2020energy},
+% MC-Dropout~\cite{gal2016dropout}, and the static Mahalanobis detector of
+% \citet{ren2023ood_selective_generation}, which fits a single Gaussian rather than one per
+% class~\cite{lee2018simple}.
+
+% \paragraph{Metrics and protocol.} We report AUROC for detection, expected calibration error (ECE; \citealp{naeini2015obtaining,guo2017calibration})
+% for calibration, and task accuracy as the ID-quality safety check. All experiments use
+% \textbf{5 random seeds}, except the optimizer ablation (3); we report mean$\pm$std. Hyperparameters, compute, software, and data details are in
+% Appendix~\ref{app:eval_training}.
+\section{Results}
+\label{sec:results}
+
+\begin{figure*}[t]
+    \centering
+    \includegraphics[width=\textwidth]
+    {paper/decoder_gains.pdf}
+    \caption{Near-OOD AUROC relative to the strongest
+    post-hoc detector for each decoder-only backbone
+    and dataset. Positive values favor RL. We use
+    rounded five-seed means from
+    Tables~\ref{tab:decoder}, \ref{tab:massive},
+    and~\ref{tab:sig}.}
+    \label{fig:decoder_gains}
+\end{figure*}
+
+Entropy-RL yields its largest gains on Banking77
+and MASSIVE. On Banking77, Entropy-RL achieves
+the highest mean near-OOD AUROC on all nine
+backbones, improving over the strongest post-hoc
+detector by 0.060--0.124 (Tables~\ref{tab:main},
+\ref{tab:decoder}, and~\ref{tab:sig}). On MASSIVE, its gains
+range from approximately 0.07 to 0.13, and it
+leads on eight of nine backbones. DARL leads on
+GPT-2 (Tables~\ref{tab:massive} and~\ref{tab:sig}).
+On CLINC150, the strongest post-hoc
+detector already reaches 0.949--0.977 AUROC.
+Here the gains are smaller. Entropy-RL and DARL
+each lead on four backbones, while MC-Dropout
+leads on Pythia-410M (Tables~\ref{tab:main},
+\ref{tab:decoder}, and~\ref{tab:sig};
+Figure~\ref{fig:decoder_gains}).
+
+The choice of baseline matters particularly for
+DARL. It improves on static Mahalanobis in all
+27 model--dataset settings, but exceeds the
+strongest post-hoc detector in 20, ties it in one,
+and trails it in six at the reported precision.
+Combining the rewards never improves on the
+better individual method. However, the combined
+variant also differs in its optimizer, mixture
+size, and other training hyperparameters
+(Table~\ref{tab:settings}), precluding a direct
+assessment of reward complementarity.
+
+Across five seeds, paired 95\% $t$ intervals
+for the AUROC gain of the best RL method over
+the best post-hoc detector lie above zero in
+25 of 27 settings (Table~\ref{tab:sig}).
+Both exceptions occur on CLINC150. We treat
+these intervals as exploratory because we selected
+the methods using the same runs and did not
+adjust for multiple comparisons.
+Only the RL methods receive labeled near-OOD
+examples, so the comparison cannot separate the
+contribution of these labels from that of the
+RL objective. 
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=\columnwidth]
+        {paper/fig_dmin_ppl.pdf}
+    \caption{DARL distance and model perplexity
+    on held-out CLINC150 utterances
+    (BART-base, seed~0).}
+    \label{fig:dmin_ppl}
 \end{figure}
 
-\input{paper/table_decoder.tex}
 
-\paragraph{How small can we go, and does instruction tuning change the picture?}
-Table~\ref{tab:decoder} spans decoder-only models from 124M up to a 1.5B
-instruction-tuned model, OLMo-2-1B-Instruct (post-trained with the T\"ulu-3 recipe).
-Entropy-RL is the most reliable calibrator across this range---best or tied on 6 of 7
-models at CLINC150---confirming that the entropy mechanism, unlike embedding distance,
-transfers to small decoder-only LMs. Notably the pattern holds even for the strong
-instruction-tuned OLMo-2-1B: Entropy-RL reaches 0.969 near-OOD AUROC (a small but
-significant gain over the best baseline, MC-Dropout at 0.966; bootstrap CI $[+0.002,
-+0.004]$), whereas the embedding-distance methods (DARL/Mahalanobis) stay weak
-($\sim$0.85), mirroring the other decoder-only models. This reinforces that the
-architecture, not instruction tuning, drives the entropy-vs-distance split.
+\paragraph{When does distance-based calibration help?}
+The relative effectiveness of the two rewards appears to
+depend on the uncertainty signal already present in the
+supervised model. On CLINC150, DARL outperforms Entropy-RL
+on four of the five backbones for which Mahalanobis is
+the strongest post-hoc detector. Conversely, Entropy-RL
+outperforms DARL on all four backbones for which
+MC-Dropout is strongest. This correspondence is less
+pronounced on Banking77 and MASSIVE, where Entropy-RL
+leads in 17 of 18 settings. For example, on T5-base,
+Mahalanobis is the strongest post-hoc detector on both
+CLINC150 and Banking77, yet DARL leads by 0.004 AUROC
+on the former and trails Entropy-RL by 0.067 on the
+latter. These observations suggest that the relative
+strength of post-hoc detectors may inform reward
+selection, although its predictive value varies across
+datasets and warrants further investigation.
 
-\begin{figure}[!ht]\centering
-  \includegraphics[width=\columnwidth]{paper/fig_entropy_shift.pdf}
-  \caption{Measured mean-sequence-entropy distributions for ID vs.\ near-OOD inputs,
-  \emph{before} calibration (SFT, left) and \emph{after} Entropy-RL (right), for two
-  encoder--decoder (BART-base, T5-base) and two decoder-only (Qwen2.5-0.5B, and the
-  instruction-tuned T\"ulu-recipe OLMo-2-1B) models, top to bottom. After Entropy-RL the
-  near-OOD entropy mass shifts higher and separates from ID, yielding an in-model
-  detection signal across both architectures and including the instruction-tuned model.}
-  \label{fig:entropy}
+\paragraph{Entropy and distance.}
+We examine both uncertainty signals on CLINC150
+(seed~0). After Entropy-RL, mean near-OOD entropy
+rises on all four backbones examined, from
+0.26 to 0.52 on BART-base,
+0.64 to 0.70 on T5-base,
+0.58 to 1.27 on Qwen2.5-0.5B,
+and 0.87 to 1.85 on OLMo-2-1B-Instruct.
+Mean ID entropy remains at or below 0.08
+in all four cases.
+
+For DARL, we ask whether distance tracks
+perplexity even within each group.
+On BART-base (Figure~\ref{fig:dmin_ppl}),
+Spearman's $\rho$ is 0.83 across all inputs,
+0.49 within ID, and 0.46 within near-OOD.
+The association persists within both groups,
+although it is weaker than the pooled
+correlation suggests. 
+
+\paragraph{Calibration and task accuracy.}
+The clearest divergence between detection and
+calibration occurs on Banking77. Entropy-RL
+improves AUROC on all four backbones in
+Table~\ref{tab:main}, yet ECE rises on three.
+Only T5 improves on both metrics, with ECE
+falling from 0.182 to 0.155. On CLINC150, ECE
+changes by at most 0.004 under Entropy-RL.
+In a single-seed check on CLINC150 (seed~0),
+ID accuracy falls relative to SFT by 0.2--1.8
+percentage points for Entropy-RL (six backbones)
+and 0.2--0.3 points for DARL (two backbones).
+
+\begin{figure}[tbp]
+    \centering
+    \includegraphics[width=\columnwidth]
+        {paper/fig_peft.pdf}
+    \caption{Entropy-RL on CLINC150. Bars show mean
+    near-OOD AUROC over five seeds, with error bars
+    of one standard deviation. Labels give the
+    percentage of parameters updated during
+    RL post-training.}
+    \label{fig:peft}
 \end{figure}
 
-\paragraph{Analysis: does the distance signal track uncertainty?}
-Figure~\ref{fig:dmin_ppl} plots DARL's $d_{\min}$ against model perplexity on held-out
-ID and near-OOD inputs; the two are strongly correlated (Spearman $\rho=0.85$), confirming
-that the learned Mahalanobis manifold tracks genuine model uncertainty rather than a
-spurious artifact.
+\paragraph{Optimization and transfer.}
+We compare GRPO, self-critical training, and
+REINFORCE++ for Entropy-RL under a shared,
+untuned configuration (Table~\ref{tab:rlalgo}).
+GRPO achieves the highest mean near-OOD AUROC
+in all six settings. The spread across optimizers
+is at most 0.005 on CLINC150 but reaches 0.053
+on Banking77.
 
-\begin{figure}[!ht]\centering
-  \includegraphics[width=0.85\columnwidth]{paper/fig_dmin_ppl.pdf}
-  \caption{DARL $d_{\min}$ vs.\ perplexity (BART/CLINC150); Spearman $\rho=0.85$.}
-  \label{fig:dmin_ppl}
-\end{figure}
+On Banking77, GRPO also yields the lowest mean
+ID accuracy of the three optimizers on every
+backbone tested. The largest accuracy drop
+relative to self-critical training occurs on
+GPT-2, where near-OOD AUROC increases by 0.007
+while ID accuracy falls by 2.2 percentage points.
+On Qwen2.5-0.5B, GRPO yields the largest near-OOD
+gain over self-critical training
+(0.925 vs.\ 0.872), yet far-OOD AUROC falls
+from 0.992 to 0.959.
+These three-seed comparisons suggest that
+selecting an optimizer solely by near-OOD AUROC
+can obscure costs to task accuracy and transfer
+to unseen OOD sources.
 
-\paragraph{Selective generation.} Using each method's confidence as the abstention score,
-Figure~\ref{fig:rc} shows the risk--coverage trade-off: the calibrators let the model
-answer the confident majority of inputs at low risk and defer the rest.
-
-\begin{figure}[!ht]\centering
-  \includegraphics[width=0.8\columnwidth]{paper/fig_risk_coverage.pdf}
-  \caption{Risk--coverage for selective generation (Qwen2.5-0.5B).}
-  \label{fig:rc}
-\end{figure}
-
-\paragraph{Significance.} Table~\ref{tab:sig} compares, per model and dataset, the best of
-our calibrators against the best baseline, paired over 3 seeds with a bootstrap 95\%
-confidence interval on the AUROC difference. Our methods significantly improve over the
-strongest baseline (CI excludes 0) on several decoder-only CLINC150 cells (e.g.\
-Qwen2.5-0.5B $+0.009$, OPT-350M $+0.007$, Pythia-410M $+0.005$), are statistically tied on
-the encoder--decoder models (where they match static Mahalanobis), and lose on a few
-Banking77 cells (GPT-2, Pythia-410M). With only 3 seeds, seed-level Wilcoxon is
-underpowered, so we report effect sizes with CIs rather than $p$-values.
-
-\input{paper/table_significance.tex}
-
-\paragraph{Effect of fine-tuning regime.} Table~\ref{tab:peft} and Figure~\ref{fig:peft}
-ablate the regime used for the calibration phase (SFT is shared and always full). For
-Entropy-RL we compare all four regimes---full fine-tuning, LoRA, prompt tuning, and prefix
-tuning (20 virtual tokens)---on CLINC150. The result is nuanced and we report it as
-measured: \textbf{LoRA matches full fine-tuning} (near-OOD AUROC within seed variance,
-ECE unchanged) at $\sim$2--3\% of parameters, on both T5-base (0.947 vs.\ 0.947) and GPT-2
-(0.929 vs.\ 0.927). However, \textbf{prompt and prefix tuning underperform substantially}:
-with only $0.01$--$0.30\%$ trainable parameters they cannot learn the calibration behavior,
-dropping to 0.717 (T5, prompt) and collapsing toward chance on GPT-2 (0.53--0.57), with
-correspondingly poor ECE. The takeaway is that the calibrator needs lightweight but
-\emph{non-trivial} adaptation---LoRA-level capacity suffices, but a handful of soft-prompt
-parameters do not. (We use a value-head-free training path for prompt/prefix, since the
-value-head RL wrapper rejects prompt-learning adapters; DARL under soft prompts requires
-additional embedding-offset handling and is left to future work.)
-
-\input{paper/table_peft.tex}
-
-\begin{figure}[!ht]\centering
-  \includegraphics[width=\columnwidth]{paper/fig_peft.pdf}
-  \caption{Fine-tuning regime ablation for Entropy-RL on CLINC150 (near-OOD AUROC,
-  mean$\pm$std over 3 seeds; labels show trainable parameter \%). LoRA matches full
-  fine-tuning, but prompt and prefix tuning underperform---a few soft-prompt parameters are
-  insufficient to learn the calibration behavior.}
-  \label{fig:peft}
-\end{figure}
-
-\paragraph{Takeaways.} (1) Neither calibrator dominates everywhere; the honest picture is
-that \emph{distance-aware calibration is the method of choice for encoder--decoder models
-and entropy-aware calibration for decoder-only models}. (2) Both are in-model, adding no
-separate OOD module at inference. (3) The gains hold from 1.1B down to 124M parameters.
-
-% Flush all evaluation-section floats here so the figures stay inside this section
-% (before References) rather than drifting to the end of the document.
-\FloatBarrier
+\paragraph{Parameter-efficient adaptation.}
+We next examine whether Entropy-RL requires updating
+the full backbone. For each model, we start from
+the same SFT checkpoint and vary the adaptation
+method on CLINC150 (Figure~\ref{fig:peft}).
+LoRA~\citep{hu2022lora} updates fewer than 3\% of
+parameters on both T5-base and GPT-2.
+Its mean AUROC and ECE differ from full fine-tuning
+by at most 0.003 and 0.001, respectively
+(Table~\ref{tab:peft}).
+Prompt tuning~\citep{lester-etal-2021-power} updates
+just 0.01\% of parameters and outperforms prefix
+tuning~\citep{li-liang-2021-prefix} on both models,
+though its AUROC falls below full fine-tuning by
+0.024 on T5-base and 0.009 on GPT-2.

@@ -18,7 +18,7 @@ sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 from calib.config import load_config
 from calib.eval import run_eval
 
-CACHE = "/home/ec2-user/SageMaker/maestro_eval/cache_dir"
+CACHE = os.environ.get("CALIB_CACHE_DIR", "cache_dir")
 SMOKE_ROOT = "runs_smoke"
 
 

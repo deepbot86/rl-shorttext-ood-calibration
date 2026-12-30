@@ -1,8 +1,7 @@
 """calib.models.temp_head — shared temperature-head primitives.
 
-Deduplicated from the four original scripts (PerSampleTemperatureLogitsProcessor,
-_masked_mean, the temperature head). Used by both encoder-decoder and
-decoder-only wrappers so the temperature mechanism generalizes across families.
+The per-sample temperature logits processor, masked mean pooling and the
+temperature head, used by both the encoder-decoder and decoder-only wrappers.
 """
 
 from __future__ import annotations
@@ -13,8 +12,7 @@ from transformers.generation.logits_process import LogitsProcessor
 
 
 class PerSampleTemperatureLogitsProcessor(LogitsProcessor):
-    """Divide logits by a per-sample temperature [B]. Beam-expansion aware
-    (kept from rl_finetune_intent.py)."""
+    """Divide logits by a per-sample temperature [B]. Beam-expansion aware."""
 
     def __init__(self, temperatures: torch.Tensor, eps: float = 1e-6):
         self._temps = temperatures
@@ -59,8 +57,7 @@ def resolve_hidden_size(config) -> int:
 
 
 def build_temperature_head(hidden_size: int, head_hidden: int | None = None) -> nn.Module:
-    """Linear head by default (matches existing code); 2-layer MLP if head_hidden
-    is set (the entropy-rl skill lists head capacity as an ablation)."""
+    """Linear head by default; 2-layer MLP if head_hidden is set."""
     if head_hidden and head_hidden > 0:
         return nn.Sequential(
             nn.Linear(hidden_size, head_hidden),

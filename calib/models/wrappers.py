@@ -1,7 +1,6 @@
 """calib.models.wrappers — temperature + value-head model wrappers.
 
-Generalizes the original `BartWithTempAndValueHead` (encoder-decoder only) to
-both model families required by the paper:
+Temperature-head wrappers for both model families:
 
   * Seq2SeqTempValueHead  -> AutoModelForSeq2SeqLMWithValueHead  (BART, T5, Flan-T5)
   * CausalTempValueHead    -> AutoModelForCausalLMWithValueHead   (GPT2, Qwen2.5, OPT, Pythia, ...)
@@ -12,13 +11,13 @@ distribution) and inside generate() (via PerSampleTemperatureLogitsProcessor).
 
 Family difference in tau pooling:
   * encoder-decoder: pool the ENCODER last hidden state over the input mask
-    (exactly the original behaviour). tau is a clean function of x.
+    tau is a clean function of x.
   * decoder-only: there is no encoder, so pool the backbone's last hidden state.
     At generate() time the input is the prompt, so tau is a clean function of x.
     During PPO scoring forward(), input_ids is prompt+response; by default we
     pool over the full attention mask, but the trainer may set
     `model.set_tau_prompt_lengths([...])` to restrict pooling to the prompt
-    region so tau stays a function of x only. (Design note flagged to the user.)
+    region so tau stays a function of x only.
 """
 
 from __future__ import annotations
@@ -32,6 +31,7 @@ from transformers import AutoConfig
 from transformers.generation.logits_process import LogitsProcessorList
 from trl import AutoModelForCausalLMWithValueHead, AutoModelForSeq2SeqLMWithValueHead
 
+from calib.models.plain_wrapper import mask_position_ids
 from calib.models.temp_head import (
     PerSampleTemperatureLogitsProcessor,
     build_temperature_head,
@@ -151,6 +151,7 @@ class CausalTempValueHead(_TempHeadMixin, AutoModelForCausalLMWithValueHead):
         out = self.pretrained_model(
             input_ids=input_ids, attention_mask=attention_mask,
             output_hidden_states=True, return_dict=True, use_cache=False,
+            **mask_position_ids(self.pretrained_model, attention_mask),
         )
         hidden = out.hidden_states[-1]  # [B,T,D]
         pool_mask = attention_mask
@@ -187,8 +188,10 @@ class CausalTempValueHead(_TempHeadMixin, AutoModelForCausalLMWithValueHead):
 # --------------------------------------------------------------------------- #
 # Factory
 # --------------------------------------------------------------------------- #
-def detect_family(model_name_or_path: str) -> str:
-    cfg = AutoConfig.from_pretrained(model_name_or_path)
+def detect_family(model_name_or_path: str, cache_dir: Optional[str] = None) -> str:
+    # cache_dir must be the one every other from_pretrained call uses: without it a hub id
+    # resolves under $HF_HOME/hub, which an offline run (HF_HUB_OFFLINE=1) does not have
+    cfg = AutoConfig.from_pretrained(model_name_or_path, cache_dir=cache_dir)
     return "encoder_decoder" if getattr(cfg, "is_encoder_decoder", False) else "decoder_only"
 
 

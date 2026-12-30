@@ -14,7 +14,7 @@ from calib.metrics import (
 )
 from calib.data import load_bundle, CANONICAL_COLUMNS
 
-CACHE = "/home/ec2-user/SageMaker/maestro_eval/cache_dir"
+CACHE = os.environ.get("CALIB_CACHE_DIR", "cache_dir")
 
 
 def ok(m):

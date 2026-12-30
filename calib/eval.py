@@ -4,12 +4,11 @@ Runs a (base / SFT / RL) model over the ID test, near-OOD test, and far-OOD test
 splits of a TaskBundle, and in ONE generation pass computes every baseline OOD
 score (entropy, MSP, energy) plus static Mahalanobis from embeddings, optional
 MC-Dropout, calibration (ECE / Inf-ECE / Brier / NLL), selective-generation
-(AURC / E-AURC / coverage@risk), and ID task quality. Emits results.json in the
-ood-calibration-metrics schema, with a `baselines` block so a single SFT eval
+(AURC / E-AURC / coverage@risk), and ID task quality. Emits results.json, with a `baselines` block so a single SFT eval
 populates all the comparison methods at once.
 
 Scoring is method-agnostic; cfg.method only selects which score is the headline
-"ood" column. Numbers are always real measurements — never fabricated.
+"ood" column.
 """
 
 from __future__ import annotations
@@ -25,12 +24,16 @@ from transformers import AutoModelForCausalLM, AutoModelForSeq2SeqLM, AutoTokeni
 
 from calib import metrics as M
 from calib.baselines.detectors import (
+    TS_GRID,
     MahalanobisDetector, batch_logit_scores, fit_temperature,
     mc_dropout_predictive_entropy,
 )
 from calib.config import ExperimentConfig, empty_results, init_run, write_results
 from calib.data import TaskBundle, load_bundle
+from calib.framing import causal_target
 from calib.models import detect_family, extract_embeddings, load_temp_value_model
+from calib.models.embeddings import select_space
+from calib.models.plain_wrapper import peft_prompt_offset
 
 logger = logging.getLogger(__name__)
 
@@ -103,7 +106,7 @@ def _generate_split(gen, base, tok, texts, prefix, family, device, cfg, batch_si
     inputs = [f"{prefix} {t}".strip() if prefix else t for t in texts]
 
     preds: List[str] = []
-    ent, msp_ood, energy, msp_conf, ppl = [], [], [], [], []
+    ent, msp_ood, energy, msp_conf, ppl, ent_grid = [], [], [], [], [], []
     for i in range(0, len(inputs), batch_size):
         chunk = inputs[i : i + batch_size]
         enc = tok(chunk, return_tensors="pt", padding=True, truncation=True,
@@ -130,7 +133,8 @@ def _generate_split(gen, base, tok, texts, prefix, family, device, cfg, batch_si
             ar = torch.arange(T, device=device).unsqueeze(0)
             gen_mask = (ar <= first_eos.unsqueeze(1)).float()
 
-        s = batch_logit_scores(scores_list, gen_mask)
+        s = batch_logit_scores(scores_list, gen_mask, temperatures=TS_GRID)
+        ent_grid.append(s["entropy_grid"])
         ent.append(s["entropy"]); msp_ood.append(s["msp_ood"])
         energy.append(s["energy"]); msp_conf.append(s["msp_conf"])
 
@@ -149,6 +153,7 @@ def _generate_split(gen, base, tok, texts, prefix, family, device, cfg, batch_si
     return {
         "pred": [p.strip() for p in preds],
         "entropy": np.concatenate(ent) if ent else np.zeros(0),
+        "entropy_grid": np.concatenate(ent_grid) if ent_grid else np.zeros((0, len(TS_GRID))),
         "msp_ood": np.concatenate(msp_ood) if msp_ood else np.zeros(0),
         "msp_conf": np.concatenate(msp_conf) if msp_conf else np.zeros(0),
         "energy": np.concatenate(energy) if energy else np.zeros(0),
@@ -160,8 +165,12 @@ def _generate_split(gen, base, tok, texts, prefix, family, device, cfg, batch_si
 # Teacher-forced token stats (Inf-ECE + temperature scaling + ID logprob)
 # --------------------------------------------------------------------------- #
 @torch.no_grad()
-def _teacher_forced_stats(base, tok, texts, targets, prefix, family, device, cfg, cap=500):
+def _teacher_forced_stats(model, tok, texts, targets, prefix, family, device, cfg, cap=500):
+    """Token-level confidences / correctness and first-label-token logits with the gold
+    label teacher-forced. `model` is the model as it is evaluated: for a calibrated
+    checkpoint the wrapper, so the logits carry its temperature."""
     texts, targets = texts[:cap], targets[:cap]
+    base = getattr(model, "pretrained_model", model)
     pad_id = tok.pad_token_id
     tok_conf: List[float] = []
     tok_correct: List[float] = []
@@ -177,29 +186,42 @@ def _teacher_forced_stats(base, tok, texts, targets, prefix, family, device, cfg
             lab = tok(text_target=cg, return_tensors="pt", padding=True, truncation=True,
                       max_length=cfg.max_target_len)["input_ids"].to(device)
             dec_in = base.prepare_decoder_input_ids_from_labels(labels=lab)
-            logits = base(input_ids=enc["input_ids"], attention_mask=enc["attention_mask"],
-                          decoder_input_ids=dec_in, return_dict=True).logits  # [B,Lt,V]
+            logits = model(input_ids=enc["input_ids"], attention_mask=enc["attention_mask"],
+                           decoder_input_ids=dec_in)[0]  # [B,Lt,V]
             p = torch.softmax(logits.float(), -1)
             conf, pred = p.max(-1)
             mask = (lab != pad_id)
             correct = (pred == lab) & mask
             tok_conf.extend(conf[mask].cpu().numpy().tolist())
             tok_correct.extend(correct[mask].float().cpu().numpy().tolist())
-            first_logits.append(logits[:, 0, :].float().cpu().numpy())
-            first_labels.extend(lab[:, 0].cpu().numpy().tolist())
+            # BART labels start with a constant BOS: use the first token that varies
+            k = int(tok.bos_token_id is not None and lab.size(1) > 1
+                    and bool((lab[:, 0] == tok.bos_token_id).all()))
+            first_logits.append(logits[:, k, :].float().cpu().numpy())
+            first_labels.extend(lab[:, k].cpu().numpy().tolist())
     else:  # decoder-only, per-example to keep position alignment simple
+        off = peft_prompt_offset(base, family)   # prompt tuning prepends virtual tokens
         for t, g in zip(texts, targets):
             pid = tok(f"{prefix} {t}".strip() if prefix else t, truncation=True,
                       max_length=cfg.max_input_len)["input_ids"]
-            gid = tok(g, truncation=True, max_length=cfg.max_target_len,
+            gid = tok(causal_target(g), truncation=True, max_length=cfg.max_target_len,
                       add_special_tokens=False)["input_ids"]
+            if tok.eos_token_id is not None:    # the label ends with EOS, as in fine-tuning
+                gid = gid + [tok.eos_token_id]
             if len(gid) == 0:
                 continue
             full = torch.tensor([pid + gid], device=device)
-            logits = base(input_ids=full, return_dict=True).logits[0].float()  # [L,V]
-            # logits[k] predicts token k+1; target token j sits at index len(pid)+j
+            scoped = hasattr(model, "set_tau_prompt_lengths")
+            if scoped:      # the temperature is a function of the prompt, as in generation
+                model.set_tau_prompt_lengths(torch.tensor([len(pid)], device=device))
+            try:
+                logits = model(input_ids=full, attention_mask=torch.ones_like(full))[0][0].float()  # [off+L,V]
+            finally:
+                if scoped:
+                    model.set_tau_prompt_lengths(None)
+            # logits[off+k] predicts token k+1; target token j sits at index len(pid)+j
             for j, gtok in enumerate(gid):
-                pos = len(pid) + j - 1
+                pos = off + len(pid) + j - 1
                 if pos < 0:
                     continue
                 dist = torch.softmax(logits[pos], -1)
@@ -231,7 +253,8 @@ def run_eval(
 
     if bundle is None:
         bundle = load_bundle(cfg.dataset, cfg.cache_dir, seed=cfg.seed,
-                             smoke=cfg.smoke, smoke_size=cfg.smoke_size)
+                             smoke=cfg.smoke, smoke_size=cfg.smoke_size,
+                             holdout_val=cfg.holdout_val, val_size=cfg.val_size)
 
     splits = {"id": bundle.id_test, "near": bundle.near_ood_test, "far": bundle.far_ood_test}
     gen_out = {k: _generate_split(gen, base, tok, ds["text"], prefix, family, device, cfg)
@@ -248,7 +271,7 @@ def run_eval(
         ztr_e, ztr_d = extract_embeddings(model, tok, id_train["text"],
                                           targets=id_train["target"], prefix=prefix,
                                           max_input_len=cfg.max_input_len, max_target_len=cfg.max_target_len)
-        Ztr = np.concatenate([ztr_e, ztr_d], axis=1)
+        Ztr = select_space(ztr_e, ztr_d, cfg.distance.embed_space)
         md = MahalanobisDetector(reg_covar=cfg.distance.reg_covar).fit(Ztr)
         for k, ds in splits.items():
             if ds is None or len(ds) == 0:
@@ -256,7 +279,7 @@ def run_eval(
             ze, zd = extract_embeddings(model, tok, ds["text"], targets=None, prefix=prefix,
                                         gen_max_new_tokens=min(16, cfg.max_target_len),
                                         max_input_len=cfg.max_input_len)
-            Z = np.concatenate([ze, zd], axis=1)
+            Z = select_space(ze, zd, cfg.distance.embed_space)
             z_emb[k] = Z
             z_md[k] = md.score(Z)
             gen_out[k]["mahalanobis"] = z_md[k]
@@ -270,7 +293,7 @@ def run_eval(
             from calib.rl.gmm import DualGMM
             dual = DualGMM.load(gmm_path)
             for k, Z in z_emb.items():
-                gen_out[k]["darl_dmin"] = dual.d_min(Z, which="anchor")
+                gen_out[k]["darl_dmin"] = dual.d_min(Z, which=cfg.distance.score_gmm)
         except Exception as e:
             logger.error("DARL d_min scoring failed: %s", e)
 
@@ -327,7 +350,7 @@ def run_eval(
     }
     id_conf = gen_out["id"]["msp_conf"]
     tok_conf, tok_correct, first_logits, first_labels = _teacher_forced_stats(
-        base, tok, bundle.id_test["text"], bundle.id_test["target"], prefix, family, device, cfg)
+        model, tok, bundle.id_test["text"], bundle.id_test["target"], prefix, family, device, cfg)
     calibration = M.calibration_metrics(id_conf, correct, n_bins=15,
                                         token_confidences=tok_conf, token_correct=tok_correct)
     # temperature-scaling baseline ECE (Guo): fit T on first-token logits/labels
@@ -336,6 +359,15 @@ def run_eval(
         scaled_conf = np.clip(id_conf ** (1.0 / T), 1e-6, 1.0)
         calibration["ece_temp_scaled"] = M.expected_calibration_error(scaled_conf, correct, 15)
         calibration["temperature"] = float(T)
+        # global temperature scaling as an OOD baseline: the same greedy outputs, scored by
+        # entropy at the single fitted T (greedy decoding does not depend on T)
+        g = int(np.argmin(np.abs(TS_GRID - T)))
+        for k in gen_out:
+            if "entropy_grid" in gen_out[k] and len(gen_out[k]["entropy_grid"]):
+                gen_out[k]["entropy_ts"] = gen_out[k]["entropy_grid"][:, g]
+        if "entropy_ts" in gen_out.get("id", {}):
+            baselines["entropy_ts"] = {"near": _ood_for("entropy_ts", "near"),
+                                       "far": _ood_for("entropy_ts", "far")}
     selective = M.selective_metrics(id_conf, correct)
 
     # --- diagnostics ---

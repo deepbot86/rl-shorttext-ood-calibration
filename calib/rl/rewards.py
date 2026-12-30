@@ -1,10 +1,10 @@
-"""calib.rl.rewards — entropy-aware reward shaping (entropy-rl-calibration skill).
+"""calib.rl.rewards — entropy-aware reward shaping.
 
-Paper-faithful defaults (Eq. R_id / R_ood):
+Base reward:
     R_id  = lambda_q * Q(x,y) - lambda_c * H_tau(x)        (ID: confident)
     R_ood = lambda_e * (H_tau(x) - H_0)                     (OOD: uncertain)
-The contrastive / z-score / EMA shaping that the original rl_finetune_intent.py
-used is preserved behind EntropyReward flags (off by default), as ablations.
+Contrastive / z-score / EMA shaping sits behind EntropyReward flags (off by
+default), as ablations.
 """
 
 from __future__ import annotations
@@ -14,10 +14,11 @@ from typing import List, Optional
 import numpy as np
 import torch
 
+from calib.framing import causal_target
+
 
 def calculate_sequence_entropy(tokenwise_logits: List[torch.Tensor]) -> float:
-    """Mean token entropy across a sequence (log(p+1e-9) for numerical safety —
-    matches the original scripts)."""
+    """Mean token entropy across a sequence (log(p+1e-9) for numerical safety)."""
     if not tokenwise_logits:
         return 0.0
     ent_sum = 0.0
@@ -44,11 +45,10 @@ def average_logprob_of_reference(
         dec_in = base.prepare_decoder_input_ids_from_labels(labels=lab)
         out = base(input_ids=input_ids.to(device), attention_mask=attention_mask.to(device),
                    decoder_input_ids=dec_in, use_cache=False, return_dict=True)
+        # the decoder input is the labels shifted right: logits[:, t] predicts lab[:, t]
         logp = torch.log_softmax(out.logits, dim=-1)
-        tgt = lab[:, 1:].contiguous()
-        logp = logp[:, :-1, :]
-        mask = (tgt != pad_id)
-        lp = logp.gather(-1, tgt.unsqueeze(-1)).squeeze(-1)
+        mask = (lab != pad_id)
+        lp = logp.gather(-1, lab.unsqueeze(-1)).squeeze(-1)
         return (lp * mask).sum(1) / mask.sum(1).clamp_min(1)
 
     # decoder-only: teacher-force prompt+ref per example
@@ -56,7 +56,7 @@ def average_logprob_of_reference(
     for i, ref in enumerate(ref_texts):
         am = attention_mask[i].bool()
         p_ids = input_ids[i][am].tolist()  # unpadded prompt
-        r_ids = tokenizer(" " + ref, truncation=True, max_length=max_target_len,
+        r_ids = tokenizer(causal_target(ref), truncation=True, max_length=max_target_len,
                           add_special_tokens=False)["input_ids"]
         if len(r_ids) == 0:
             out_lp.append(torch.tensor(0.0, device=device))
@@ -86,7 +86,6 @@ def compute_entropy_rewards(
     Q = np.zeros(n) if Q is None else np.asarray(Q, dtype=np.float64)
 
     R = np.zeros(n, dtype=np.float64)
-    # paper-faithful base reward
     R[idm] = ent_cfg.lambda_q * Q[idm] - ent_cfg.lambda_c * H[idm]
     R[ood] = ent_cfg.lambda_e * (H[ood] - ent_cfg.h0)
 

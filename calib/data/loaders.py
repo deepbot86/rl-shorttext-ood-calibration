@@ -1,7 +1,7 @@
 """calib.data.loaders — canonical short-text dataset interface.
 
 Every task yields a `TaskBundle` whose splits are `datasets.Dataset`s with the
-columns the dataset-prep skill specifies:
+columns:
 
     text   (str)  : raw short input (task token is prepended later, at tokenize time)
     target (str)  : supervision string for the generation framing (intent name,
@@ -24,6 +24,7 @@ import logging
 from dataclasses import dataclass, field
 from typing import Any, Dict, List, Optional
 
+import numpy as np
 from datasets import Dataset, concatenate_datasets, load_dataset
 
 from calib.data.ood_pairings import get_pairing, pairing_names
@@ -176,7 +177,7 @@ def _load_trec(cache_dir: str, as_ood: bool, which: str | None = None,
 def _load_massive(cache_dir: str, as_ood: bool, which: str | None = None,
                   seed: int = 42, locale: str = "en-US") -> tuple[Dict[str, Dataset], List[str]]:
     """MASSIVE intent (60 classes), median ~5 words. Multilingual locales enable
-    a genuine cross-lingual far-OOD axis (strengthens the English-only limitation).
+    a genuine cross-lingual far-OOD axis .
     which='head_40'/'tail_20' for held-out-intent near-OOD."""
     ds = load_dataset("AmazonScience/massive", locale, cache_dir=cache_dir, trust_remote_code=True)
     names = list(ds["train"].features["intent"].names)
@@ -342,6 +343,36 @@ def list_pairings() -> List[str]:
     return pairing_names()
 
 
+ID_VAL_MAX_FRACTION = 0.2    # never take more than this share of ID train for validation
+OOD_VAL_MAX_FRACTION = 0.5   # the near-OOD train pool also feeds RL: keep at least half
+
+
+def holdout_split(bundle: "TaskBundle", val_size: int, seed: int) -> "TaskBundle":
+    """Validation bundle for hyperparameter tuning, built from TRAIN data only.
+
+    A seeded random slice of ID train becomes the ID evaluation split and a seeded slice
+    of the near-OOD train pool the near-OOD evaluation split; both are removed from the
+    data that fine-tuning, RL and the Gaussian fits see. Far-OOD sources only exist as
+    test splits, so far-OOD is dropped. The test splits are never read."""
+    def split(ds, n_max, frac):
+        n = min(n_max, int(len(ds) * frac))
+        if n < 1:
+            raise ValueError(f"split of {len(ds)} rows is too small to hold out validation data")
+        order = np.random.RandomState(seed + 7919).permutation(len(ds))
+        return ds.select(sorted(order[n:].tolist())), ds.select(sorted(order[:n].tolist()))
+
+    id_train, id_val = split(bundle.id_train, val_size, ID_VAL_MAX_FRACTION)
+    ood_train = near_val = None
+    if bundle.ood_train is not None and len(bundle.ood_train) > 0:
+        ood_train, near_val = split(bundle.ood_train, val_size, OOD_VAL_MAX_FRACTION)
+    return TaskBundle(
+        name=bundle.name, id_train=id_train, id_test=id_val, ood_train=ood_train,
+        near_ood_test=near_val, far_ood_test=None, label_names=bundle.label_names,
+        meta={**bundle.meta, "holdout_val": True, "val_size": val_size,
+              "n_id_val": len(id_val), "n_near_val": 0 if near_val is None else len(near_val)},
+    )
+
+
 def load_bundle(
     pairing: str,
     cache_dir: str,
@@ -349,8 +380,11 @@ def load_bundle(
     smoke: bool = False,
     smoke_size: int = 50,
     max_test: Optional[int] = None,
+    holdout_val: bool = False,
+    val_size: int = 600,
 ) -> TaskBundle:
-    """Assemble ID / near-OOD / far-OOD splits for a named pairing."""
+    """Assemble ID / near-OOD / far-OOD splits for a named pairing. With `holdout_val`
+    the evaluation splits are validation data carved out of train (`holdout_split`)."""
     spec = get_pairing(pairing)
 
     id_splits, label_names = _load_source(spec["id"], cache_dir, seed, as_ood=False)
@@ -374,6 +408,12 @@ def load_bundle(
 
     id_train = id_splits["train"]
     id_test = id_splits.get("test") or id_splits.get("validation")
+    if holdout_val:
+        held = holdout_split(TaskBundle(name=pairing, id_train=id_train, id_test=None,
+                                        ood_train=near_train, near_ood_test=None,
+                                        far_ood_test=None), val_size, seed)
+        id_train, id_test, near_train = held.id_train, held.id_test, held.ood_train
+        near_test, far_test = held.near_ood_test, None
 
     if smoke:
         id_train = _maybe_subsample(id_train, smoke_size, seed)
@@ -394,7 +434,7 @@ def load_bundle(
         near_ood_test=near_test,
         far_ood_test=far_test,
         label_names=label_names,
-        meta={"pairing": spec, "seed": seed, "smoke": smoke},
+        meta={"pairing": spec, "seed": seed, "smoke": smoke, "holdout_val": holdout_val},
     )
     logger.info("Loaded bundle '%s': %s", pairing, bundle.summary())
     return bundle

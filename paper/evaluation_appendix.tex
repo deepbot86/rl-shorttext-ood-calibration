@@ -1,0 +1,433 @@
+% ===========================================================================
+% Additional evaluation results, moved out of the main Evaluation section to
+% meet the 8-page limit. \input this inside the appendix.
+% ===========================================================================
+\section{Additional Evaluation Results}
+\label{app:eval_extra}
+
+\subsection{Experimental Protocol and Implementation Details}
+\label{app:experimental_details}
+
+\paragraph{Task and datasets.}
+We formulate intent classification as conditional
+generation, where the model receives a short utterance
+and generates its corresponding intent label as a
+string. The three benchmarks span a range of domains
+and intent granularities, with median input lengths
+of 5--11 whitespace tokens.
+
+\textbf{CLINC150}~\citep{larson2019clinc150}
+contains 150 in-domain intents and a dedicated
+out-of-scope class, which provides the near-OOD
+examples.
+
+\textbf{Banking77}~\citep{casanueva2020efficient}
+contains 77 fine-grained banking intents. We designate
+50 intents as ID and reserve the remaining 27 as
+near-OOD.
+
+\textbf{MASSIVE}~\citep{fitzgerald2023massive}
+(en-US) contains 60 voice-assistant intents, with a
+median utterance length of six words. We designate
+40 intents as ID and reserve the remaining 20 as
+near-OOD.
+
+\paragraph{Near-OOD and far-OOD construction.}
+Near-OOD evaluation captures semantic shifts within
+a benchmark through out-of-scope utterances or
+held-out intents. For Banking77 and MASSIVE, we
+randomly partition the intent labels using the run
+seed, keeping the resulting partition identical
+across methods within each seed.
+
+Far-OOD evaluation measures generalization to
+previously unseen tasks or domains.
+For CLINC150, we pool examples from
+TREC~\citep{li2002learning} and
+SST-2~\citep{socher2013recursive}.
+For Banking77, we pool examples from
+ATIS~\citep{hemphill1990atis} and the CLINC150
+out-of-scope split.
+No far-OOD examples are used during training
+for the corresponding benchmark.
+We report far-OOD AUROC for CLINC150 and
+Banking77 in the optimizer ablation
+(Table~\ref{tab:rlalgo}).
+
+\paragraph{OOD supervision and evaluation splits.}
+Supervised fine-tuning uses exclusively ID examples.
+For RL post-training, we sample 1,000 ID training
+examples and up to 1,000 labeled near-OOD examples
+per benchmark. CLINC150 provides only 250
+out-of-scope training utterances, all of which
+are used. Near-OOD training and evaluation examples
+are disjoint at the utterance level but share the
+same OOD intent pool. For each seed, we cap
+the ID, near-OOD, and far-OOD evaluation splits
+at 600 examples each.
+
+\paragraph{Baseline detectors.}
+We evaluate all post-hoc detectors on the same
+ID-fine-tuned checkpoints used to initialize our
+RL calibrators. MSP~\citep{hendrycks2017a} and
+energy~\citep{liu2020energy} derive uncertainty
+scores from the model's predictive distribution
+and logits, respectively.
+MC-Dropout~\citep{gal2016dropout} averages the predicted
+probabilities for the first label token over ten training-mode
+passes, then computes the entropy of that mean distribution.
+With dropout disabled, the passes are identical and the
+score reduces to first-token entropy.
+Following~\citet{ren2023ood_selective_generation},
+the static Mahalanobis detector fits a single
+Gaussian to 2,000 ID training embeddings, in
+contrast to the class-conditional formulation
+of~\citet{lee2018simple}. None of these detectors
+requires OOD-labeled training examples.
+
+\paragraph{Combined calibration.}
+Combined adds the OOD entropy bonus from Eq.~\ref{eq:rood}
+to the DARL reward in Eq.~\ref{eq:darl_reward}, using
+Combined's own settings (Table~\ref{tab:settings}):
+\begin{equation}
+\begin{aligned}
+R_{\mathrm{comb}}(x,y)
+&= R_{\mathrm{DARL}}(x,y)\\
+&\quad + o\,\lambda_e^{H}[H_\tau(x,y)-H_0].
+\end{aligned}
+\label{eq:combined_reward}
+\end{equation}
+The $\lambda_e^{H}$ term is linear in entropy and applies
+only to OOD inputs ($o=1$). The $\lambda_e^{D}$ hinge
+penalty applies to both ID and OOD rollouts. Combined does
+not use the ID entropy term weighted by $\lambda_c$.
+We optimize the combined reward using the
+self-critical estimator~\citep{rennie2017self}
+and use the frozen anchor distance for OOD
+detection at inference.
+
+\paragraph{Pretrained backbones.}
+\label{app:backbones}
+We evaluate nine publicly available pretrained
+language models spanning two architectural families
+and a parameter range of 124M--1.5B.
+Table~\ref{tab:backbones} lists the exact checkpoints
+used in our experiments. All models retain their
+original tokenizers and are initialized from the
+corresponding pretrained weights before supervised
+fine-tuning.
+
+\begin{table*}[tp]
+\centering
+\small
+\setlength{\tabcolsep}{6pt}
+\begin{tabular}{lll}
+\toprule
+\textbf{Model} &
+\textbf{Hugging Face Checkpoint} &
+\textbf{Reference} \\
+\midrule
+
+\multicolumn{3}{l}{\textit{Encoder--decoder}} \\
+\addlinespace[2pt]
+
+BART-base &
+\href{https://huggingface.co/facebook/bart-base}
+{\texttt{facebook/bart-base}} &
+\citet{lewis-etal-2020-bart} \\
+
+T5-base &
+\href{https://huggingface.co/google-t5/t5-base}
+{\texttt{google-t5/t5-base}} &
+\citet{JMLR:v21:20-074} \\
+
+\midrule
+\multicolumn{3}{l}{\textit{Decoder-only}} \\
+\addlinespace[2pt]
+
+GPT-2 &
+\href{https://huggingface.co/openai-community/gpt2}
+{\texttt{openai-community/gpt2}} &
+\citet{radford2019language} \\
+
+OPT-350M &
+\href{https://huggingface.co/facebook/opt-350m}
+{\texttt{facebook/opt-350m}} &
+\citet{zhang2022opt} \\
+
+SmolLM2-360M &
+\href{https://huggingface.co/HuggingFaceTB/SmolLM2-360M}
+{\texttt{HuggingFaceTB/SmolLM2-360M}} &
+\citet{allal2025smollm2} \\
+
+Pythia-410M &
+\href{https://huggingface.co/EleutherAI/pythia-410m}
+{\texttt{EleutherAI/pythia-410m}} &
+\citet{biderman2023pythia} \\
+
+Qwen2.5-0.5B &
+\href{https://huggingface.co/Qwen/Qwen2.5-0.5B}
+{\texttt{Qwen/Qwen2.5-0.5B}} &
+\citet{yang2024qwen25} \\
+
+TinyLlama-1.1B &
+\href{https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0}
+{\texttt{TinyLlama/TinyLlama-1.1B-Chat-v1.0}} &
+\citet{zhang2024tinyllama} \\
+
+OLMo-2-1B-Instruct &
+\href{https://huggingface.co/allenai/OLMo-2-0425-1B-Instruct}
+{\texttt{allenai/OLMo-2-0425-1B-Instruct}} &
+\begin{tabular}[t]{@{}l@{}}
+\citet{olmo20242} \\
+\citet{lambert2024tulu3}
+\end{tabular} \\
+
+\bottomrule
+\end{tabular}
+\caption{Pretrained backbones and corresponding
+Hugging Face checkpoints used in our experiments,
+grouped by architecture.}
+\label{tab:backbones}
+\end{table*}
+
+\paragraph{Supervised fine-tuning.} Each backbone is fine-tuned on the in-distribution
+training split for 3 epochs with AdamW (learning rate $5\times10^{-5}$, batch size 32, weight
+decay 0.01, 6\% warm-up, bf16), with inputs truncated to 64 tokens and targets to 24 tokens.
+SFT checkpoints are shared across calibration methods. To reduce SFT memory use, we
+fine-tune TinyLlama-1.1B and OLMo-2-1B-Instruct with 8-bit paged AdamW and gradient
+checkpointing at batch size 8 with 4 accumulation steps, which keeps the effective batch size
+at 32; RL post-training for these two models runs in fp32.
+
+\paragraph{RL post-training.} 
+Entropy-RL and DARL use GRPO, while Combined uses
+the self-critical estimator~\citep{rennie2017self}.
+Table~\ref{tab:settings} summarizes the hyperparameters
+for each method and model family, shared across
+datasets within each family. All runs use Adam with
+gradient-norm clipping at 1.0 and a batch size of
+32 (mini-batches of 8). The head-only warm-up lasts
+$W$ rollout batches, not optimizer steps: 20 for Entropy-RL
+and DARL (two GRPO update epochs per batch), and 50 or 100
+for Combined (encoder--decoder or decoder-only, respectively).
+The backbone then trains alongside the head at a lower learning
+rate. Under parameter-efficient tuning, only the adapters
+join the head and the base model stays frozen.
+
+% CHECK: tau_min, tau_e and the EMA alpha are not in the settings export (old values: 0.5, 2.0, 0.99).
+The optimizer ablation (Table~\ref{tab:rlalgo}) uses one untuned setting for all three
+optimizers and every model: KL coefficient 0.2, learning rate
+$10^{-5}$ on the temperature head and $10^{-6}$ on the backbone, 4 passes, 20 head-only
+rollout batches, $\tau_{\max}{=}2.5$, $\lambda_q{=}0.5$, $\lambda_c{=}1.0$,
+$\lambda_e^{H}{=}1.0$, and $H_0{=}2.0$; GRPO uses groups of 4, and GRPO and REINFORCE++ take 2
+update epochs per batch with clip range 0.2.
+The fine-tuning-regime ablation (Table~\ref{tab:peft}) uses the tuned Entropy-RL setting of
+Table~\ref{tab:settings} and adds only adapter settings, chosen on the validation split of
+seed 0: LoRA with rank 16,
+$\alpha{=}32$, dropout 0.05, and adapter learning rate $3\times10^{-4}$ (T5) or $10^{-4}$
+(GPT-2); and 20 virtual tokens for prompt and prefix tuning, where the adapter is first
+fitted to the SFT targets for 3 epochs with the backbone frozen (learning rate $10^{-2}$;
+$3\times10^{-2}$ for the GPT-2 prompt) and then trained with RL at $10^{-3}$ ($10^{-4}$ for
+the T5 prompt).
+
+\begin{table*}[tp]\centering\small\setlength{\tabcolsep}{5pt}
+\begin{tabular}{lcccccc}
+\toprule
+ & \multicolumn{2}{c}{Entropy-RL} & \multicolumn{2}{c}{DARL} & \multicolumn{2}{c}{Combined} \\
+\cmidrule(lr){2-3}\cmidrule(lr){4-5}\cmidrule(lr){6-7}
+Setting & enc-dec & dec-only & enc-dec & dec-only & enc-dec & dec-only \\
+\midrule
+Estimator & GRPO & GRPO & GRPO & GRPO & self-critical & self-critical \\
+Learning rate (temperature head) & $4\times10^{-5}$ & $1\times10^{-5}$ & $4\times10^{-5}$ & $2\times10^{-5}$ & $1\times10^{-5}$ & $5\times10^{-6}$ \\
+Backbone learning-rate scale & 0.3 & 0.3 & 0.1 & 0.1 & 0.3 & 0.3 \\
+Passes over the RL data & 6 & 6 & 4 & 4 & 4 & 6 \\
+Head-only rollout batches $W$ & 20 & 20 & 20 & 20 & 50 & 100 \\
+KL coefficient & 0.5 & 0.5 & 0.5 & 0.05 & 0.2 & 0.2 \\
+Group size $G$ & 8 & 8 & 8 & 8 & -- & -- \\
+Update epochs per batch & 2 & 2 & 2 & 2 & -- & -- \\
+Clip range & 0.2 & 0.2 & 0.2 & 0.2 & -- & -- \\
+\addlinespace
+$\lambda_q$ & 0.25 & 0.25 & 0.5 & 0.5 & 1.0 & 0.5 \\
+$\lambda_c$ & 0.5 & 0.5 & -- & -- & -- & -- \\
+$\lambda_e^{H}$ (OOD entropy bonus) & 1.0 & 1.0 & -- & -- & 2.0 & 1.0 \\
+$H_0$ & 2.0 & 2.0 & -- & -- & 1.0 & 2.0 \\
+$\tau_{\min}$ & 0.5 & 0.5 & 0.5 & 0.5 & 0.5 & 0.5 \\
+$\tau_{\max}$ & 4.0 & 4.0 & 2.5 & 2.5 & 4.0 & 4.0 \\
+\addlinespace
+Mixture components $K$ & -- & -- & 4 & 4 & 8 & 16 \\
+$\lambda_d$ & -- & -- & 1.0 & 1.0 & 2.0 & 1.0 \\
+$\lambda_e^{D}$ (entropy hinge penalty) & -- & -- & 0.2 & 0.2 & 0.2 & 0.5 \\
+$\tau_e$ (entropy threshold) & -- & -- & 2.0 & 2.0 & 2.0 & 2.0 \\
+$\lambda_{\text{rep}}$ (OOD repulsion) & -- & -- & 2.0 & 2.0 & 4.0 & 2.0 \\
+Repulsion margin $m$ & -- & -- & 2.0 & 2.0 & 2.0 & 2.0 \\
+$K_{\text{sync}}$ (epochs) & -- & -- & 1 & 1 & 2 & 1 \\
+EMA coefficient $\alpha$ & -- & -- & 0.99 & 0.99 & 0.99 & 0.99 \\
+$\tau_d$ quantile & -- & -- & 0.9 & 0.9 & 0.9 & 0.9 \\
+Embedding space & -- & -- & concat. & concat. & concat. & decoder \\
+Scoring mixture & -- & -- & anchor & anchor & anchor & anchor \\
+\bottomrule
+\end{tabular}
+\caption{RL post-training settings for Tables~\ref{tab:main}, \ref{tab:decoder},
+and~\ref{tab:massive}, per
+method and model family (encoder--decoder: BART-base, T5-base; decoder-only: all other
+models). A dash marks a setting the method does not use. $\tau_d$ is set to the given
+quantile of in-distribution distances. \emph{concat.}: input and output embeddings
+concatenated; \emph{decoder}: output embedding only. \emph{Scoring mixture}: the mixture
+used for the test-time score; the training reward uses the minimum over both.}
+\label{tab:settings}
+\end{table*}
+
+
+\paragraph{Anchor fitting and distance threshold.}
+For DARL and Combined, we fit the frozen anchor
+mixture on up to 2{,}000 randomly selected ID
+training examples. We estimate $\tau_d$ as the
+90th percentile of the nearest-component
+anchor distances on up to 500 additional ID
+training examples excluded from mixture fitting.
+Estimating the threshold on separate examples
+avoids the downward bias associated with
+in-sample distances. We use $\tau_d$ to
+normalize distances in the training reward.
+At inference, we use the frozen anchor distance
+directly for OOD detection.
+
+\paragraph{Hyperparameter selection.} The settings in Table~\ref{tab:settings} were tuned
+per method and model family. SFT runs a fixed 3 epochs, RL a fixed number of passes
+(Table~\ref{tab:settings}), and the final checkpoint is evaluated. One DARL design choice, scoring full-dimensional embeddings instead
+of a PCA projection, was made after a preliminary BART/CLINC150 run in which the PCA variant
+scored below static Mahalanobis on near-OOD AUROC.
+
+\paragraph{Seeds and statistics.} Tables~\ref{tab:main}, \ref{tab:decoder},
+\ref{tab:massive}, \ref{tab:sig}, and~\ref{tab:peft} use seeds 0--4; the optimizer ablation
+(Table~\ref{tab:rlalgo}) uses seeds 0, 1, and 2. Tables report the mean and the sample standard deviation over seeds.
+Table~\ref{tab:sig} reports an exploratory 95\% paired $t$ interval over the five seeds (4 degrees of
+freedom) on the per-seed AUROC difference between the calibrator and the baseline named in
+each row.
+
+\paragraph{Evaluation.}
+For Banking77 and MASSIVE, the held-out intents
+are selected by shuffling the intent labels
+using the run seed. Consequently, the ID and
+near-OOD class partitions vary across seeds
+but remain identical across methods within
+each seed (Table~\ref{tab:data_sizes}).
+
+\begin{table*}[tp]\centering\small\setlength{\tabcolsep}{6pt}
+\begin{tabular}{llr}
+\toprule
+Split & Use & Examples \\
+\midrule
+CLINC150 in-scope, train & SFT, RL (ID) & 15{,}000 \\
+CLINC150 out-of-scope, train & RL (OOD) & 250 \\
+CLINC150 in-scope, test & ID & 4{,}500 \\
+CLINC150 out-of-scope, test & near-OOD & 1{,}000 \\
+\addlinespace
+Banking77, 50 ID intents, train & SFT, RL (ID) & 6{,}240 / 6{,}444 / 6{,}689 / 6{,}521 / 6{,}311 \\
+Banking77, 27 held-out, train & RL (OOD) & 3{,}763 / 3{,}559 / 3{,}314 / 3{,}482 / 3{,}692 \\
+\addlinespace
+MASSIVE, 40 ID + 20 held-out intents, train & SFT, RL & 11{,}514 \\
+\addlinespace
+TREC, test & far-OOD & 500 \\
+SST-2, validation & far-OOD & 872 \\
+\bottomrule
+\end{tabular}
+\caption{Selected dataset split sizes before the
+600-example evaluation cap. Banking77 entries are for seeds
+0--4, because the held-out intents are redrawn per seed; the MASSIVE training set is divided
+into ID and held-out intents the same way.}
+\label{tab:data_sizes}
+\end{table*}
+
+\input{paper/table_decoder.tex}
+\input{paper/table_massive.tex}
+
+\paragraph{Compute and software.} Each run uses one NVIDIA H200 (141\,GB) or B200 (180\,GB) GPU. Starting
+from the tuned settings, the reported results comprise 624 runs and about 210 GPU-hours
+(measured from the run logs): 135 baseline runs, which include each model's fine-tuning
+(12 GPU-hours); 270 Entropy-RL and DARL runs (167); 135 Combined runs (16); 54 runs for the
+RL-optimizer ablation (7); and 30 for the fine-tuning-regime ablation (8). A single run takes
+5--110 minutes. Most runs use under 24\,GB of GPU memory; GRPO runs on TinyLlama-1.1B
+and OLMo-2-1B-Instruct peak at about 32\,GB. We use PyTorch 2.6.0, Transformers
+4.45.2~\cite{wolf-etal-2020-transformers} (4.47 or later for OLMo-2), PEFT 0.13.2, TRL 0.11.4,
+and Datasets 2.21.0.
+
+\paragraph{Data and licenses.} CLINC150 (CC BY 3.0), Banking77 (CC BY 4.0), and MASSIVE
+(CC BY 4.0) are used under their licenses. TREC, SST-2, and ATIS are public research
+benchmarks whose dataset cards state no license; we use them only as far-OOD evaluation
+inputs. All backbones are public checkpoints released under Apache 2.0, except GPT-2 (MIT)
+and OPT-350M (the OPT model license); all permit research use. We release no new data.
+
+\input{paper/table_significance.tex}
+
+\subsection{Decoder-Only Backbones}
+\label{app:decoder_results}
+
+For CLINC150 and Banking77, Figure~\ref{fig:decoder_gains}
+subtracts the strongest baseline in Table~\ref{tab:sig}
+from each decoder-only RL score in Table~\ref{tab:decoder}.
+
+\subsection{Results on MASSIVE Dataset}
+\label{app:eval_massive}
+
+Table~\ref{tab:massive} repeats the full comparison on MASSIVE (median 6 words), a substantially harder benchmark: the strongest baseline reaches 0.77--0.85 near-OOD AUROC, versus 0.95--0.98 on CLINC150 (Table~\ref{tab:sig}).
+\textbf{Entropy-RL and DARL exceed every baseline on all nine backbones.} Entropy-RL is the
+strongest method on eight (BART 0.940 vs.\ static Mahalanobis 0.834; T5 0.901 vs.\ MSP 0.770;
+TinyLlama 0.947 vs.\ MSP 0.849) and DARL on GPT-2 (0.888 vs.\ 0.869 for Entropy-RL). Combined
+also exceeds the best baseline on all nine (by 0.002 on OLMo-2-1B-Instruct) but lies below both.
+
+% Keep the two ablations together, with independent captions and labels.
+\begin{table*}[tp]
+\centering\small
+\setlength{\tabcolsep}{6pt}
+\input{paper/table_rlalgo.tex}
+\medskip
+\input{paper/table_peft.tex}
+\end{table*}
+
+\subsection{Paired Confidence Intervals}
+\label{app:eval_sig}
+Among the RL methods, Entropy-RL has the highest mean
+in 22 settings and DARL in five. Table~\ref{tab:sig} compares
+the best RL method with the strongest post-hoc baseline
+for each model--dataset pair.
+For each seed $s$, we compute the paired
+near-OOD AUROC difference
+$\Delta_s=A_s^{\mathrm{RL}}-A_s^{\mathrm{base}}$.
+We report the mean difference and its
+95\% paired $t$ interval,
+\begin{equation}
+\bar{\Delta}
+\pm t_{0.975,4}\frac{s_{\Delta}}{\sqrt{5}},
+\end{equation}
+where $s_{\Delta}$ denotes the sample standard
+deviation of the five paired differences.
+
+The intervals lie entirely above zero in
+25 of 27 settings, including all nine backbones
+on Banking77 ($+0.060$ to $+0.124$) and
+MASSIVE ($+0.082$ to $+0.131$), and seven
+of nine on CLINC150 ($+0.003$ to $+0.014$).
+The intervals contain zero for OPT-350M
+($+0.004$) and Pythia-410M ($-0.008$)
+on CLINC150.
+
+We interpret these intervals as exploratory.
+Both the RL calibrator and the baseline are
+selected using their mean performance over
+the same five seeds used to estimate the
+intervals. The intervals are unadjusted for
+method selection and multiple comparisons.
+
+\subsection{Additional Ablation Results}
+\label{app:eval_rlalgo}
+\paragraph{Does the RL optimizer matter?}
+Table~\ref{tab:rlalgo} compares Entropy-RL with the same reward and KL
+budget under three optimizers---self-critical, GRPO, and REINFORCE++---on three
+backbones on CLINC150 and Banking77, at one untuned setting (not the tuned setting of
+Table~\ref{tab:settings}, so its GRPO rows are below those of Table~\ref{tab:main}). On CLINC150
+the three agree within 0.005 near-OOD AUROC, and on Banking77 within about 0.05, with accuracy
+and ECE within 0.03. \textbf{GRPO has the highest mean near-OOD AUROC in all six settings}
+(Qwen2.5/Banking77: 0.925 vs.\ 0.872 for self-critical and 0.887 for REINFORCE++). GRPO's cost is on Banking77: accuracy is 0.01--0.02 below
+self-critical on Qwen2.5 and GPT-2, ECE is higher on GPT-2 (0.105 vs.\ 0.086), and far-OOD
+AUROC is lower on Qwen2.5 (0.959 vs.\ 0.992).

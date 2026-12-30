@@ -10,13 +10,10 @@ axes:
   ft_regimes: ["full"]
   seeds: [0, 1, 2]
 
-# fixed config merged into every run (validated on BART/CLINC)
+# fixed config merged into every run
 base:
-  cache_dir: /home/ec2-user/SageMaker/maestro_eval/cache_dir
-  sft_cache_root: /home/ec2-user/SageMaker/maestro_eval/sft_cache
-  output_root: /home/ec2-user/SageMaker/maestro_eval/runs
   max_input_len: 64
-  max_target_len: 12
+  max_target_len: 24   # longest label (Banking77, T5) is 21 tokens; 12 truncated up to 11 of 77 classes
   id_sample_size: 1000
   train:
     sft_epochs: 3

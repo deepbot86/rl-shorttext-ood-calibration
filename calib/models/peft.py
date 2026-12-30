@@ -1,10 +1,9 @@
 """calib.models.peft — full / LoRA / prompt / prefix regimes for the RL phase.
 
-The fine-tuning regime applies to the RL calibration phase (the contribution); SFT
-stays full and is shared across regimes. PEFT wraps the policy's backbone so only the
-adapter (+ temperature head) trains; we record trainable %, then merge the adapter
-before saving so the eval loads a uniform full model (and the "no extra inference
-params" claim holds).
+The fine-tuning regime applies to the RL calibration phase; SFT stays full and is
+shared across regimes. PEFT wraps the policy's backbone so only the adapter (+
+temperature head) trains, and the trainable % is recorded. LoRA adapters are merged
+before saving; prompt / prefix adapters are saved alongside the base model.
 """
 
 from __future__ import annotations
@@ -42,6 +41,19 @@ def trainable_param_stats(model) -> Tuple[int, int, float]:
     t = sum(p.numel() for p in model.parameters() if p.requires_grad)
     a = sum(p.numel() for p in model.parameters())
     return t, a, 100.0 * t / max(a, 1)
+
+
+def rl_param_groups(cfg, model):
+    """Adam groups for the RL phase: the temperature head at train.lr, everything else that
+    trains (backbone, or adapter under PEFT) at train.lr * backbone_lr_scale, or at
+    peft.adapter_lr when set. Returns (groups, backbone_params)."""
+    head = list(model.temperature_head.parameters())
+    backbone = [p for n, p in model.named_parameters()
+                if "temperature_head" not in n and "v_head" not in n and p.requires_grad]
+    lr = cfg.train.lr * cfg.train.backbone_lr_scale
+    if cfg.ft_regime != "full" and cfg.peft.adapter_lr is not None:
+        lr = cfg.peft.adapter_lr
+    return [{"params": head, "lr": cfg.train.lr}, {"params": backbone, "lr": lr}], backbone
 
 
 def apply_peft(model, cfg, family: str):

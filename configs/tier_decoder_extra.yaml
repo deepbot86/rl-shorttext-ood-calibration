@@ -1,13 +1,8 @@
-# Decoder-only breadth expansion — launched CONDITIONALLY after Tier-1, only if the
-# Tier-1 decoder-only models (gpt2, qwen2.5-0.5b) look good on our methods.
-# Smaller/varied decoder-only checkpoints to test how far down the methods hold.
-# NOTE: pre-flight smoke each model before launching (as we did for t5/qwen).
+# Decoder-only breadth: four more decoder-only checkpoints (350M-1.1B) under the
+# Tier-1 protocol. 4 models x 2 datasets x 4 run-types x 3 seeds = 96 runs.
 
 axes:
   models:
-    # Qwen-series SLM = Qwen2.5-0.5B (in Tier-1; best decoder-only result). Qwen2.5-1.5B
-    # is dropped here: full FT of 1.5B needs ~24GB for AdamW states alone -> OOMs on one
-    # A10G (steering envelope is <=1.1B for single-GPU full FT).
     - "facebook/opt-350m"
     - "EleutherAI/pythia-410m"
     - "HuggingFaceTB/SmolLM2-360M"
@@ -18,11 +13,8 @@ axes:
   seeds: [0, 1, 2]
 
 base:
-  cache_dir: /home/ec2-user/SageMaker/maestro_eval/cache_dir
-  sft_cache_root: /home/ec2-user/SageMaker/maestro_eval/sft_cache
-  output_root: /home/ec2-user/SageMaker/maestro_eval/runs
   max_input_len: 64
-  max_target_len: 12
+  max_target_len: 24   # longest label (Banking77, T5) is 21 tokens; 12 truncated up to 11 of 77 classes
   id_sample_size: 1000
   train:
     sft_epochs: 3

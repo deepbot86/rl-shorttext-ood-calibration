@@ -29,7 +29,7 @@ from calib.config import (
 from calib.data import load_bundle, report_length_stats, CANONICAL_COLUMNS
 from calib.models import load_temp_value_model, extract_embeddings
 
-CACHE = "/home/ec2-user/SageMaker/maestro_eval/cache_dir"
+CACHE = os.environ.get("CALIB_CACHE_DIR", "cache_dir")
 os.makedirs(CACHE, exist_ok=True)
 
 
@@ -47,10 +47,10 @@ def test_config():
     cfg = load_config(overrides={
         "model": "facebook/bart-base", "dataset": "clinc150",
         "method": "entropy_rl", "ft_regime": "full", "seed": 0,
-        "smoke": True, "output_root": "runs", "cache_dir": CACHE,
+        "smoke": True, "output_root": "runs_smoke_config", "cache_dir": CACHE,
         "train.lr": 2e-5, "entropy.lambda_c": 0.3,
     })
-    assert cfg.exp_id == "bart-base__clinc150__entropy_rl__full__s0", cfg.exp_id
+    assert cfg.exp_id == "smoke__bart-base__clinc150__entropy_rl__full__s0", cfg.exp_id
     assert abs(cfg.train.lr - 2e-5) < 1e-12 and abs(cfg.entropy.lambda_c - 0.3) < 1e-12
     ok(f"config resolved: exp_id={cfg.exp_id}, lr={cfg.train.lr}, lambda_c={cfg.entropy.lambda_c}")
     run_dir = init_run(cfg)

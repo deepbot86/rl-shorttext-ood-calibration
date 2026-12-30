@@ -1,11 +1,8 @@
 """calib.metrics — OOD detection, calibration, and selective-generation metrics.
 
-Implements the full suite from the ood-calibration-metrics skill so every claim is
-quantitative and reviewer-defensible. Pure-numpy/sklearn/scipy; consumed by the
-eval harness and written into results.json.
+Pure numpy/sklearn/scipy; consumed by the eval harness and written into results.json.
 
-Orientation convention: the OOD score `s` is oriented so HIGHER = more OOD. Every
-entry point asserts/realigns and the chosen orientation is returned in diagnostics.
+Orientation convention: the OOD score `s` is oriented so HIGHER = more OOD.
 """
 
 from __future__ import annotations

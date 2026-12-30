@@ -1,17 +1,15 @@
 """calib.config — experiment configuration, seeding, and run-directory bookkeeping.
 
-This is the foundation every run depends on (steering: "every run takes a single
-JSON/YAML config and a --seed; log the resolved config, git commit, and library
-versions into the run's output dir").
+Every run takes a single resolved config and a seed, and logs the resolved config,
+git commit and library versions into its output directory.
 
 Design goals:
   * One dataclass tree describes a full (model x dataset x method x ft x seed) run.
   * Configs load from YAML/JSON and merge with CLI-style dotted overrides.
   * `init_run` freezes the resolved config + an environment snapshot (git SHA,
     python, platform, key library versions, full pip freeze) into the run dir.
-  * `write_results` emits results.json in the exact schema the
-    ood-calibration-metrics skill specifies. No fabricated numbers ever live here;
-    callers must pass real measurements.
+  * `write_results` emits results.json in the schema of `empty_results`; callers
+    pass real measurements only.
 """
 
 from __future__ import annotations
@@ -41,8 +39,8 @@ except Exception:  # pragma: no cover - yaml is expected to be present
 def set_global_seed(seed: int, deterministic: bool = False) -> None:
     """Seed python / numpy / torch / transformers.
 
-    PPO sampling remains stochastic even with seeds set (noted in the paper);
-    that is precisely why we run >=3 seeds. `deterministic=True` additionally
+    RL sampling remains stochastic across hardware even with seeds set, which is
+    why every configuration is run with several seeds. `deterministic=True` additionally
     forces cuDNN determinism for the non-RL (eval, GMM-fit) paths.
     """
     random.seed(seed)
@@ -111,11 +109,10 @@ class GenConfig:
 
 @dataclass
 class EntropyReward:
-    """Entropy-aware reward. Defaults match the paper (Eq. R_id / R_ood).
+    """Entropy-aware reward (R_id / R_ood). The experiment configs set the weights.
 
-    The contrastive / z-score / EMA shaping that the original
-    rl_finetune_intent.py used is preserved but OFF by default, exposed as
-    ablation knobs (see entropy-rl-calibration skill).
+    Contrastive / z-score / EMA shaping is available but off by default, exposed
+    as ablation knobs.
     """
     h0: float = 2.0
     lambda_q: float = 1.0
@@ -136,13 +133,14 @@ class EntropyReward:
 
 @dataclass
 class DistanceReward:
-    """DARL reward + GMM settings (distance-rl-calibration skill)."""
+    """DARL reward + GMM settings."""
     n_components: int = 8          # K; ablate over {1,4,8,16}
     lambda_d: float = 0.5          # ID: pull toward manifold (hinge above tau_d)
     lambda_repel: float = 0.5      # OOD: reward distance up to `margin` (repulsion)
     margin: float = 3.0            # OOD distance reward cap (in units of tau_d)
     lambda_e: float = 0.2
     tau_d: float = 0.0             # ID distance hinge threshold (set from ID quantile if <=0)
+    tau_quantile: float = 0.95     # quantile of held-out ID d_min that sets tau_d
     tau_e: float = 2.0             # ID entropy hinge threshold
     k_sync: int = 2               # re-fit target GMM every K_sync epochs
     dual_gmm: bool = True          # anchor + target (False => single GMM ablation)
@@ -150,7 +148,8 @@ class DistanceReward:
     ema_alpha: float = 0.99        # weight on previous moments
     reg_covar: float = 1e-4
     clamp_dmin: float = 1e8        # cap d_min only against extreme far-OOD outliers
-    embed_space: str = "concat"    # concat | encoder | decoder
+    embed_space: str = "concat"    # concat | encoder | decoder (input / label half of the embedding)
+    score_gmm: str = "anchor"      # evaluation d_min: anchor | dual (min over anchor and target)
     accept_quantile: float = 0.5   # "accepted roll-out" = ID reward above this batch quantile
 
 
@@ -161,22 +160,36 @@ class PeftConfig:
     lora_alpha: int = 32
     lora_dropout: float = 0.05
     num_virtual_tokens: int = 20   # prompt / prefix tuning
+    adapter_lr: Optional[float] = None   # RL-phase adapter LR; None = train.lr * backbone_lr_scale
+    warm_start_epochs: int = 0     # prompt / prefix: fit the new adapter to the SFT targets first
+    warm_start_lr: float = 1e-2
+
+
+# Policy-gradient estimators for entropy_rl. "reinforce" is an alias of
+# "self_critical".
+RL_ALGOS = ("self_critical", "reinforce", "grpo", "reinforce_pp", "ppo")
+DISTANCE_RL_ALGOS = ("self_critical", "reinforce", "grpo")
+RL_METHODS = ("entropy_rl", "distance_rl", "combined")
+EMBED_SPACES = ("concat", "encoder", "decoder")
+SCORE_GMMS = ("anchor", "dual")
 
 
 @dataclass
 class TrainConfig:
-    rl_algo: str = "self_critical"  # self_critical (stable default) | ppo | reinforce
+    rl_algo: str = "self_critical"  # entropy_rl: any of RL_ALGOS; distance_rl / combined: DISTANCE_RL_ALGOS
     lr: float = 1e-5
     backbone_lr_scale: float = 0.1  # phase-2 backbone LR = lr * this
     batch_size: int = 32
     mini_batch_size: int = 16
-    ppo_epochs: int = 4
+    ppo_epochs: int = 4            # updates per sampled batch (ppo | grpo | reinforce_pp)
+    group_size: int = 4            # grpo: samples per prompt (G)
+    clip_range: float = 0.2        # grpo | reinforce_pp: importance-ratio clip
     rl_epochs: int = 4             # passes over the RL dataset
     warmup_head_steps: int = 50    # phase-1: train temp head / adapter only
     init_kl_coef: float = 0.1
     target_kl: float = 0.1
     adap_kl_ctrl: bool = True
-    # SFT (cached + shared across methods/seeds per model x dataset)
+    # SFT (cached per model x dataset x seed, shared across methods)
     sft_epochs: int = 3
     sft_lr: float = 5e-5
     sft_batch_size: int = 16
@@ -188,14 +201,14 @@ class ExperimentConfig:
     model: str = "facebook/bart-base"
     model_family: str = "auto"     # auto | encoder_decoder | decoder_only
     dataset: str = "clinc150"
-    method: str = "entropy_rl"     # entropy_rl|distance_rl|combined|msp|temp_scaling|energy|mc_dropout|mahalanobis_static
+    method: str = "entropy_rl"     # entropy_rl | distance_rl | combined | baselines
     ft_regime: str = "full"        # mirrors PeftConfig.regime; kept on the axis for exp_id
     seed: int = 0
 
     # --- io ---
     output_root: str = "runs"
-    cache_dir: str = "/home/ec2-user/SageMaker/maestro_eval/cache_dir"
-    sft_cache_root: str = "/home/ec2-user/SageMaker/maestro_eval/sft_cache"
+    cache_dir: str = "cache_dir"
+    sft_cache_root: str = "sft_cache"
 
     # --- data framing ---
     task_token: str = "TASK_INTENT_CLASSIFICATION"
@@ -207,6 +220,13 @@ class ExperimentConfig:
     smoke: bool = False
     smoke_size: int = 50
     smoke_rl_steps: int = 5
+
+    # --- hyperparameter tuning ---
+    # holdout_val: carve validation splits out of the TRAIN data and evaluate on them,
+    # so the test splits are never seen while tuning (calib.data.holdout_split).
+    holdout_val: bool = False
+    val_size: int = 600
+    variant: str = ""              # name of a tier `variants` entry (overrides applied)
 
     # --- nested ---
     gen: GenConfig = field(default_factory=GenConfig)
@@ -224,7 +244,17 @@ class ExperimentConfig:
         return sanitize_model_name(self.model)
 
     def compute_exp_id(self) -> str:
-        return f"{self.model_alias}__{self.dataset}__{self.method}__{self.ft_regime}__s{self.seed}"
+        # non-default estimators get their own run dir: ...__entropy_rl-grpo__...
+        method = self.method
+        if method in RL_METHODS and self.train.rl_algo not in ("self_critical", "reinforce"):
+            method = f"{method}-{self.train.rl_algo}"
+        run_id = f"{self.model_alias}__{self.dataset}__{method}__{self.ft_regime}__s{self.seed}"
+        if self.variant:
+            run_id += f"__v-{self.variant}"
+        if self.holdout_val:      # a validation run must never be mistaken for a test run
+            run_id = f"val__{run_id}"
+        # a smoke run must never be mistaken for the completed real run
+        return f"smoke__{run_id}" if self.smoke else run_id
 
     @property
     def run_dir(self) -> Path:
@@ -267,11 +297,54 @@ def config_to_dict(cfg: ExperimentConfig) -> Dict[str, Any]:
 
 def config_from_dict(d: Dict[str, Any]) -> ExperimentConfig:
     """Build a resolved ExperimentConfig from a nested dict (rejects unknown keys)."""
-    cfg = _build(ExperimentConfig, dict(d or {}))
+    return _finalize(_build(ExperimentConfig, dict(d or {})))
+
+
+def _finalize(cfg: ExperimentConfig) -> ExperimentConfig:
+    if cfg.train.rl_algo not in RL_ALGOS:
+        raise ValueError(f"Unknown train.rl_algo '{cfg.train.rl_algo}'. Allowed: {list(RL_ALGOS)}")
+    if cfg.distance.embed_space not in EMBED_SPACES:
+        raise ValueError(f"Unknown distance.embed_space '{cfg.distance.embed_space}'. "
+                         f"Allowed: {list(EMBED_SPACES)}")
+    if cfg.method in ("distance_rl", "combined") and cfg.distance.embed_space == "encoder":
+        # the input half of the embedding does not depend on the generated response, so
+        # sampled and greedy roll-outs get the same d_min and the distance reward cancels
+        # out of the advantage
+        raise ValueError("distance.embed_space='encoder' gives distance_rl/combined no distance "
+                         "signal; use 'concat' or 'decoder'")
+    if cfg.distance.score_gmm not in SCORE_GMMS:
+        raise ValueError(f"Unknown distance.score_gmm '{cfg.distance.score_gmm}'. "
+                         f"Allowed: {list(SCORE_GMMS)}")
+    if cfg.method in ("distance_rl", "combined") and cfg.train.rl_algo not in DISTANCE_RL_ALGOS:
+        raise ValueError(f"{cfg.method} supports train.rl_algo in {list(DISTANCE_RL_ALGOS)}, "
+                         f"not '{cfg.train.rl_algo}'")
+    if cfg.ft_regime == "full" and cfg.peft.adapter_lr is not None:
+        raise ValueError("peft.adapter_lr applies to an adapter regime (lora | prompt | prefix), "
+                         "not ft_regime 'full'")
+    if cfg.peft.warm_start_epochs and cfg.ft_regime not in ("prompt", "prefix"):
+        raise ValueError("peft.warm_start_epochs applies to ft_regime 'prompt' or 'prefix' only")
     cfg.exp_id = cfg.compute_exp_id()
+    # keep the ft axis and the peft regime in sync
     if cfg.peft.regime != cfg.ft_regime:
         cfg.peft.regime = cfg.ft_regime
     return cfg
+
+
+def config_for_run(base: Optional[Dict[str, Any]], *, model: str, dataset: str, method: str,
+                   ft_regime: str = "full", seed: int = 0, rl_algo: Optional[str] = None,
+                   overrides: Optional[Dict[str, Any]] = None, **extra: Any) -> ExperimentConfig:
+    """Merge a tier's `base` block with one point of its axes. Shared by the sweep
+    launcher and the single-run entry point so both resolve the same exp_id.
+    `overrides` are the dotted keys of a tier variant, applied last."""
+    import copy
+
+    d = copy.deepcopy(dict(base or {}))
+    d.update(model=model, dataset=dataset, method=method, ft_regime=ft_regime, seed=seed, **extra)
+    if rl_algo:
+        d.setdefault("train", {})["rl_algo"] = rl_algo
+    if overrides:
+        d = _apply_overrides(d, copy.deepcopy(overrides))
+    return config_from_dict(d)
 
 
 def _apply_overrides(d: Dict[str, Any], overrides: Dict[str, Any]) -> Dict[str, Any]:
@@ -301,12 +374,7 @@ def load_config(
             raw = json.loads(text)
     if overrides:
         raw = _apply_overrides(raw, overrides)
-    cfg = _build(ExperimentConfig, raw)
-    cfg.exp_id = cfg.compute_exp_id()
-    # keep the ft axis and the peft regime in sync
-    if cfg.peft.regime != cfg.ft_regime:
-        cfg.peft.regime = cfg.ft_regime
-    return cfg
+    return _finalize(_build(ExperimentConfig, raw))
 
 
 # --------------------------------------------------------------------------- #
@@ -401,8 +469,7 @@ def is_run_complete(cfg: ExperimentConfig) -> bool:
 
 
 def empty_results(cfg: ExperimentConfig) -> Dict[str, Any]:
-    """Skeleton matching the ood-calibration-metrics schema. Values are None
-    until real measurements are written; never invent numbers."""
+    """results.json skeleton. Values stay None until real measurements are written."""
     return {
         "exp_id": cfg.exp_id or cfg.compute_exp_id(),
         "model": cfg.model,

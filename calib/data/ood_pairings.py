@@ -22,7 +22,7 @@ def load_pairings(path: str | None = None) -> Dict[str, Any]:
     p = Path(path) if path else _DEFAULT
     if not p.exists():
         raise FileNotFoundError(
-            f"OOD pairings file not found: {p}. This is required; never guess pairings."
+            f"OOD pairings file not found: {p}. It is required."
         )
     if yaml is None:
         raise RuntimeError("PyYAML required to read ood_pairings.yaml")

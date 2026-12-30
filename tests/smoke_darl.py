@@ -18,7 +18,7 @@ from calib.train import run_sft
 from calib.rl import run_distance_rl
 from calib.eval import run_eval
 
-CACHE = "/home/ec2-user/SageMaker/maestro_eval/cache_dir"
+CACHE = os.environ.get("CALIB_CACHE_DIR", "cache_dir")
 SFT_ROOT = "sft_cache_smoke"
 RUN_ROOT = "runs_smoke_darl"
 

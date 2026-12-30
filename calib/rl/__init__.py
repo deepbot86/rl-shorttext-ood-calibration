@@ -1,4 +1,4 @@
-"""calib.rl — RL post-training (entropy-aware now; distance-aware/DARL next)."""
+"""calib.rl — RL post-training: entropy-aware and distance-aware (DARL) calibration."""
 
 from calib.rl.rewards import (
     average_logprob_of_reference,

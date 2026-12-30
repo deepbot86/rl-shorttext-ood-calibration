@@ -1,252 +1,328 @@
 # Calibrating Short-Text Generative Models for OOD Detection with Reinforcement Learning
 
-![banner](assets/banner.png)
+Experiment code for RL-based calibration of small generative language models on short
+text (intent / query classification framed as generation). A model is first fine-tuned
+on in-distribution (ID) data, then post-trained with a calibration reward so that a score
+computed from the model itself (token entropy, or the distance of its embeddings to the
+ID data) separates ID from out-of-distribution (OOD) inputs.
 
-Evaluation code and experiment harness for the paper **“Calibrating Short-Text
-Generative Models for Out-of-Distribution Detection with Reinforcement Learning.”**
-This repository contains everything needed to reproduce the paper's **evaluation
-section**: the two proposed in-model RL calibrators, the baseline detectors, the full
-metric suite, the multi-seed sweep runner, and the scripts that turn raw run outputs into
-the paper's tables and figures.
+| Method (`--method`) | Signal | Training |
+|---|---|---|
+| `entropy_rl` | Token entropy under an input-dependent temperature `τ(x)` predicted by a small head | Reward low entropy and correct answers on ID inputs, high entropy on OOD inputs, under a KL penalty to the fine-tuned policy |
+| `distance_rl` (DARL) | Mahalanobis distance `d_min` of the model's pooled embeddings to a mixture fitted on ID data (K means, one shared covariance) | ID inputs: reward a correct answer, penalise distance above a threshold. OOD inputs: reward distance up to a margin. During training the distance is the minimum over a frozen anchor mixture and a target mixture whose means track the policy; evaluation scores against the anchor |
+| `combined` | `d_min`, as for DARL | DARL loop with the temperature head and an entropy penalty added |
+| `baselines` | MSP, energy, MC-Dropout, static Mahalanobis | None: evaluated on the fine-tuned model |
 
-> **TL;DR.** Small generative LMs used on *short text* (search/intent queries) are badly
-> miscalibrated and hallucinate under distribution shift. Instead of bolting on a separate
-> OOD detector, we calibrate the model *in place* with two lightweight RL post-training
-> methods and enable **selective generation** (answer when confident, abstain when not).
-> The two calibrators turn out to be **architecture-complementary**: distance-aware RL is
-> best for encoder–decoder models, entropy-aware RL for decoder-only models.
+All RL methods use near-OOD training examples as negatives; the baselines do not.
 
----
-
-## The two calibrators
-
-| Calibrator | Mechanism | Reward | Best for |
-|---|---|---|---|
-| **Entropy-Aware RL** | A lightweight temperature head `g_φ` predicts an input-dependent softmax temperature `τ(x)` (adds ~0.5% params). | Reward confident, low-entropy generation on in-distribution (ID) inputs; high entropy / `⟨REFUSE⟩` on OOD inputs. Self-critical REINFORCE under a KL penalty to the SFT policy. | **Decoder-only** models |
-| **Distance-Aware RL (DARL)** | A `K`-component Gaussian mixture over encoder/decoder embeddings; a Mahalanobis distance `d_min` to the nearest component is the OOD signal. A frozen **anchor** mixture + an EMA/`K_sync`-refreshed **target** mixture (Double-DQN-style) keep the reward stable as embeddings drift. | `R = q(y) − λ_d·[d_min−τ_d]₊ − λ_e·[H(y)−τ_e]₊`, optimized with PPO. At inference `d_min` is isotonic-calibrated to generate or abstain. | **Encoder–decoder** models |
-
-`combined` runs apply both signals together. Full algorithm and derivations are in the
-paper (`research_paper.tex`, Appendices C–F).
-
----
-
-## Results at a glance
-
-All numbers below are produced **only** from real `runs/*/results.json` files (mean ± std
-over 3 seeds) and are reported in full in the paper tables. Headline findings:
-
-- **Encoder–decoder:** DARL matches the strong *static* Mahalanobis detector — e.g. both
-  reach **0.967 near-OOD AUROC on BART/CLINC150** — but with **no separate inference
-  module**, and edges it on FPR@95.
-- **Decoder-only:** embedding-distance methods degrade (≈0.62–0.81 AUROC) while
-  **Entropy-RL is strongest**, beating every baseline on Qwen2.5-0.5B (0.964 vs. MSP 0.953
-  on CLINC150).
-- The entropy mechanism transfers across **124M → 1.5B** decoder-only models, including the
-  instruction-tuned OLMo-2-1B.
-- **LoRA matches full fine-tuning** for the calibration phase (~2–3% of params); prompt /
-  prefix tuning underperform.
-- Both calibrators **preserve ID accuracy** (within ~1.5 pts of SFT) and do not worsen ECE.
-
-The two calibrators do **not** dominate everywhere — the honest, architecture-complementary
-picture is reported as measured (see `paper/table_significance.tex` for paired bootstrap CIs).
-
----
-
-## What's in this repo
+## Layout
 
 ```
-.
-├── calib/                       # the evaluation package
-│   ├── config.py                # ExperimentConfig + resolved exp_id / run dirs
-│   ├── data/                    # dataset loaders, ID/OOD pairings, length stats
-│   ├── train/sft.py             # shared supervised fine-tuning (cached per model×dataset×seed)
-│   ├── rl/
-│   │   ├── entropy_trainer.py   # Entropy-Aware RL (temperature head + self-critical REINFORCE)
-│   │   ├── distance_trainer.py  # DARL (PPO with Mahalanobis reward)
-│   │   ├── gmm.py               # dual anchor/target Gaussian mixture + EMA refresh
-│   │   └── rewards.py           # reward shaping
-│   ├── models/                  # temp head, embedding extraction, PEFT, backbone wrappers
-│   ├── baselines/detectors.py   # MSP, temperature scaling, energy, MC-Dropout, static Mahalanobis/RMD
-│   ├── metrics.py               # AUROC, AUPR, FPR@95, ECE, Inf-ECE, Brier, NLL, AURC / risk–coverage
-│   └── eval.py                  # runs detection + calibration + selective-generation eval
-├── train_eval.py                # one (model × dataset × method × ft-regime × seed) run
-├── run_sweep.py                 # embarrassingly-parallel queue: one job per GPU, 8 concurrent
-├── aggregate.py                 # runs/*/results.json  ->  agg.csv (+ console comparison)
-├── make_tables.py               # agg.csv -> paper/table_main.tex, paper/table_decoder.tex
-├── make_significance.py         # paired bootstrap CIs -> paper/table_significance.tex
-├── make_peft_table.py           # PEFT ablation -> paper/table_peft.tex
-├── make_figures.py              # ROC, entropy-shift, d_min–ppl, risk–coverage, PEFT figures
-├── make_*.py                    # teaser / concept / motivation figure generators
-├── configs/                     # tier YAMLs defining the sweep grids (see below)
-├── tests/                       # smoke tests + paper-number validation scripts
-├── paper/                       # LaTeX evaluation section, generated tables + figures, agg.csv
-├── research_paper.tex           # the full paper source
-├── skills/  AGENTS.md  .kiro/   # Kiro CLI agent workspace (see docs/agent-workspace.md)
-└── requirements.txt
+calib/
+  config.py               run configuration, run ids, run-directory bookkeeping
+  framing.py              prompt template
+  data/                   dataset loaders and ID / near-OOD / far-OOD pairings
+  train/sft.py            supervised fine-tuning (cached per model x dataset x seed)
+  rl/entropy_trainer.py   Entropy-RL: self-critical, GRPO, REINFORCE++ and PPO estimators
+  rl/distance_trainer.py  DARL and the combined method
+  rl/gmm.py               anchor / target Gaussian mixtures
+  rl/rewards.py           reward shaping
+  models/                 temperature-head wrappers, embedding extraction, PEFT
+  baselines/detectors.py  post-hoc OOD detectors
+  metrics.py, eval.py     detection, calibration and selective-generation evaluation
+configs/                  sweep grids (one YAML per experiment) and OOD pairings
+train_eval.py             one run: fine-tune (cached) -> calibrate -> evaluate
+run_sweep.py              runs a grid, one job per GPU
+aggregate.py              results.json files -> agg.csv and console tables
+scripts/                  tier generators for tuning / final runs, table script (paper_tables.py)
+tests/                    unit tests (CPU) and GPU smoke / validation scripts
 ```
-
-**Not committed** (regenerated locally; see `.gitignore`): `runs/` (~380 GB of per-run
-outputs), `sft_cache/` (~157 GB shared SFT checkpoints), `cache_dir/` (~18 GB HF cache),
-and all model-weight files.
-
----
 
 ## Setup
 
-Hardware used for the paper: a single `ml.g5.48xlarge` = **8× NVIDIA A10G (24 GB each)**.
-All target models are ≤1.5B params, so the harness runs **one independent job per GPU**
-(8 concurrent), pinned via `CUDA_VISIBLE_DEVICES` — not model sharding.
+Python 3.10 or 3.11 (the reported runs used Python 3.11.11).
 
 ```bash
-# Python 3.10. Install a torch build matching your CUDA first, e.g. for CUDA 12.4:
+# install a torch build matching your CUDA version first if needed, e.g. CUDA 12.4:
 pip install torch==2.6.0 --index-url https://download.pytorch.org/whl/cu124
 pip install -r requirements.txt
 ```
 
-Exact versions for every result are also frozen per run in
-`runs/<exp_id>/pip_freeze.txt`.
+Every model is at most 1.5B parameters and every run uses one GPU; the sweep runs one job per
+GPU. Most runs need under 24 GB; GRPO runs of the 1.1B and 1.5B models (TinyLlama, OLMo-2) peak at about
+32 GB, so a 40 GB or larger GPU is recommended for those.
 
-### Datasets
+Models and datasets are downloaded from the Hugging Face Hub into `cache_dir/` on first
+use. Fine-tuned checkpoints are cached in `sft_cache/` and run outputs go to `runs/`;
+all three locations can be changed in a config's `base` block (`cache_dir`,
+`sft_cache_root`, `output_root`). When several jobs start at once it is safer to populate
+the cache with one run first and then launch the sweep with `--offline`.
 
-In-distribution: **CLINC150** (150 intents + built-in out-of-scope class) and
-**Banking77** (train on a fixed 50-intent subset; hold out 27 as near-OOD). OOD protocol:
+Models above about 1.1B parameters (TinyLlama-1.1B, OLMo-2) are fine-tuned with 8-bit
+AdamW, which needs `bitsandbytes` and a CUDA GPU. OLMo-2 (every `configs/*olmo*.yaml`) needs
+`transformers>=4.47`: install `requirements-newmodels.txt` (transformers 4.50.3) in a separate environment
+for those configs. Every other config uses `requirements.txt`. The OLMo-2 environment's `bitsandbytes` (0.45.3)
+compiles a small CUDA helper on first use, so it also needs a C compiler (for example `apt-get install gcc`;
+the PyTorch `-devel` images include one).
 
-- **near-OOD** (semantic shift): OOS / held-out intents.
-- **far-OOD** (different task, length-matched): **TREC, SST-2, ATIS**.
-
-Splits are seed-fixed and identical across methods. Datasets download via 🤗 `datasets`
-into `cache_dir/` on first use. To avoid 8 jobs hitting the Hub at once, pre-download once
-before launching a parallel sweep (the sweep then runs fully offline).
-
----
-
-## Reproducing the paper's evaluation
-
-The pipeline is: **smoke-test → run sweep → aggregate → build tables/figures.** Runs are
-**idempotent** — a config whose `results.json` already exists is skipped, so the sweep is
-resumable.
-
-### 0. Smoke-test any new component first (≈1 GPU, 50 examples)
+## Checking the installation
 
 ```bash
-CUDA_VISIBLE_DEVICES=0 python train_eval.py \
-    --tier configs/tier1.yaml \
-    --model facebook/bart-base --dataset clinc150 \
-    --method distance_rl --ft-regime full --seed 0 --smoke
+pytest tests/test_sweep_configs.py tests/test_rl_algos.py tests/test_pipeline_consistency.py tests/test_tuning.py
 ```
 
-This must produce a valid (tiny-numbers) `runs/<exp_id>/results.json` end to end before you
-spend the GPU queue.
+These run on CPU in about two minutes without downloading anything: they check that every
+config expands to the expected runs, train the `self_critical`, `grpo` and
+`reinforce_pp` estimators for a few steps on tiny randomly initialised encoder-decoder
+and decoder-only models, and check that fine-tuning, calibration and evaluation tokenise,
+pad and pool the same way.
 
-### 1. Run the sweeps (one job per GPU, 8 concurrent)
+To list the runs of a grid without launching anything:
 
 ```bash
-# Tier 1 — the main results table (4 models × 2 datasets × 4 run-types × 3 seeds)
-python run_sweep.py --tier configs/tier1.yaml
-
-# Tier 2 — decoder-only breadth (124M–1.1B) and PEFT (LoRA) ablation
-python run_sweep.py --tier configs/tier_decoder_extra.yaml
-python run_sweep.py --tier configs/tier2_peft.yaml
-python run_sweep.py --tier configs/tier2b_softprompt.yaml   # prompt/prefix tuning
-
-# ATIS far-OOD + the 1.5B instruction-tuned OLMo-2 cells
-python run_sweep.py --tier configs/tier_atis.yaml
-python run_sweep.py --tier configs/tier_olmo.yaml
+python run_sweep.py --tier configs/tier3_rlalgo.yaml --dry-run
 ```
 
-Useful flags: `--gpus 0,1,2,3` (subset of GPUs), `--max-runs N` (dry-run the first N
-specs), `--smoke` (50-example runs across the whole tier). Progress and per-spec status are
-written to `runs/sweep_state.json`; per-run logs to `runs/<exp_id>/train.log`; failures get
-a `FAILED` marker without crashing the queue.
-
-Each tier config (`configs/*.yaml`) pins the full set of hyperparameters merged into every
-run (SFT epochs/LR, RL algorithm, KL coefficient, entropy `λ`/`H₀`, DARL
-`n_components`/`λ_d`/`margin`/`K_sync`, eval `max_test`/`md_fit_size`/`mc_passes`), so the
-grids are fully specified by version-controlled files.
-
-### 2. Aggregate raw results
+To run one configuration end to end on 50 examples (one GPU, real models):
 
 ```bash
-python aggregate.py --runs runs --out paper/agg.csv
+CUDA_VISIBLE_DEVICES=0 python train_eval.py --tier configs/tier3_rlalgo.yaml \
+    --model gpt2 --dataset clinc150 --method entropy_rl --rl-algo grpo --seed 0 \
+    --smoke --output-root runs_tier3_smoke
 ```
 
-Reads only completed `results.json` files (never re-runs models), writes a tidy
-`paper/agg.csv`, and prints a per-`(model, dataset)` near-OOD AUROC / ECE comparison of our
-methods vs. the baselines.
+`run_sweep.py --smoke` does the same for every run of a grid. Smoke runs get a `smoke__`
+prefix on their run id and are ignored by `aggregate.py`, so they cannot be taken for
+results.
 
-### 3. Build the LaTeX tables and figures
+## Experiments
+
+Each YAML in `configs/` defines a grid (`axes`) and the hyperparameters shared by every run in it (`base`,
+`eval`). Every tuning config is generated by a script in `scripts/`; the generated files are included, so the
+test runs can be launched without repeating the tuning.
+
+| Step | Configs | Runs | What it is |
+|---|---|---|---|
+| Untuned grid | `tier1.yaml`, `tier_decoder_extra.yaml`, `tier_olmo.yaml`, `tier_massive.yaml`, `tier_massive_olmo.yaml` | 96, 96, 24, 96, 12 | the original default setting, 3 seeds; base config of everything below |
+| Tuning, stage 1 | `tune_stage1.yaml` | 795 | seeded random search, 5 models x 3 datasets, validation split |
+| Tuning, stage 2 | `tune_stage2.yaml` | 405 | TPE proposals warm-started from stage 1 |
+| Tuning, stage 2b | `tune_confirm.yaml` | 360 | the best settings re-run on seeds 1-2 |
+| Tuned picks | `tuned_choice.yaml` | — | one setting per method x model family (encoder-decoder / decoder-only) |
+| Test runs, self-critical (Tables 1-4) | `final_tier1.yaml`, `final_tier_decoder_extra.yaml`, `final_tier_massive.yaml`, `final_tier_olmo.yaml`, `final_tier_massive_olmo.yaml` | 5 seeds | tuned settings + the baselines |
+| GRPO check | `tune_grpo_a*.yaml`, `tune_grpo_b*.yaml` | 270 | GRPO group size x learning rate, validation split |
+| Test runs, GRPO (Tables 1-4, Entropy-RL / DARL) | `grpo_final_tier*.yaml` | 405 | each self-critical test run with only the GRPO keys changed |
+| Estimators (Table 5) | `tier3_rlalgo.yaml` (+ `tier1.yaml`) | 54 | untuned Entropy-RL under three estimators |
+| Adapter tuning (Table 6) | `tune_peft_lora.yaml`, `tune_peft_soft.yaml` | 48, 24 | adapter learning rates, validation split |
+| Adapter test runs (Table 6) | `tier_peft_lora.yaml`, `tier_peft_prompt.yaml`, `tier_peft_prefix.yaml`, `grpo_tier_peft_*.yaml` | 60, 10, 10, 30 | LoRA / prompt / prefix tuning in the RL phase |
 
 ```bash
-python make_tables.py          # -> paper/table_main.tex, paper/table_decoder.tex
-python make_significance.py    # -> paper/table_significance.tex (paired bootstrap 95% CIs)
-python make_peft_table.py      # -> paper/table_peft.tex
-python make_figures.py         # -> paper/fig_roc.pdf, fig_entropy_shift.pdf, fig_dmin_ppl.pdf,
-                               #    fig_risk_coverage.pdf, fig_peft.pdf
+python run_sweep.py --tier configs/final_tier1.yaml              # all GPUs 0-7
+python run_sweep.py --tier configs/final_tier1.yaml --gpus 0,1   # a subset
+./run_all.sh tables     # every test config behind Tables 1-6 except OLMo-2, with a smoke check first
+./run_all.sh olmo       # the OLMo-2 test configs (requirements-newmodels.txt environment)
 ```
 
-Tables are generated **only** from `paper/agg.csv` (i.e. from real runs); the best entry per
-column group is bolded automatically. The evaluation section that consumes them is
-`paper/evaluation.tex` (included by `research_paper.tex`).
-
-### 4. (Optional) Validate against the reported numbers
+Runs are idempotent: a run whose `results.json` exists is skipped, so an interrupted
+sweep can be restarted with the same command. Progress is written to
+`<output_root>/sweep_state.json`, each run logs to `<output_root>/<run id>/train.log`,
+and a failed run leaves a `FAILED` marker without stopping the queue. A single run can
+be started directly:
 
 ```bash
-python tests/validate_darl_bart_clinc.py      # checks BART/CLINC150 DARL near-OOD AUROC ≈ 0.967
-python tests/validate_entropy_bart_clinc.py
+CUDA_VISIBLE_DEVICES=0 python train_eval.py --tier configs/final_tier1.yaml \
+    --model facebook/bart-base --dataset clinc150 --method distance_rl --seed 0 --variant tuned-distance_rl-ed
 ```
 
----
+Configs that share an output directory share fine-tuned checkpoints: the GRPO and self-critical test runs of
+a (model, dataset, seed) start from the same fine-tuned model. `run_all.sh` puts every config under one
+`DATA_ROOT` (`cache_dir/`, `sft_cache/`, `runs/`).
 
-## Metrics
+### Re-running the tuning (optional)
 
-`calib/eval.py` + `calib/metrics.py` compute, per run:
-
-- **Detection:** AUROC, AUPR (in/out), FPR@95 — for both near- and far-OOD.
-- **Calibration:** ECE, **Inf-ECE** (token-level inference ECE, defined in the paper
-  appendix), Brier, NLL, temperature-scaled ECE.
-- **Selective generation:** AURC / risk–coverage, coverage@risk.
-- **ID quality (safety check):** accuracy, macro-F1.
-- **Diagnostics:** ID vs. OOD mean entropy + gap, Spearman(`d_min`, perplexity).
-
-Every run also logs its resolved `config.json`, environment (`env.json`), and a
-`pip_freeze.txt` snapshot for reproducibility.
-
----
-
-## Models evaluated
-
-Encoder–decoder: **BART-base**, **T5-base**.
-Decoder-only (124M–1.5B): **GPT-2**, **Qwen2.5-0.5B**, **OPT-350M**, **Pythia-410M**,
-**SmolLM2-360M**, **TinyLlama-1.1B**, **OLMo-2-1B-Instruct** (Tülu-3 recipe).
-
-All are supervised-fine-tuned on in-distribution data only (no OOD leakage), then
-post-trained with each calibrator. SFT is shared across calibration methods and cached in
-`sft_cache/`.
-
----
-
-## Agent workspace (Kiro CLI)
-
-This repository doubles as a [Kiro CLI](https://github.com/aws/amazon-q-developer-cli) agent
-workspace used to build and run the evaluation: `AGENTS.md` (always-on operating rules),
-`.kiro/steering/project.md` (project context + the "ACL-rigorous" bar), `.kiro/agents/`
-(the `calibration-eval` agent), and `skills/` (on-demand procedures for dataset prep,
-backbones/PEFT, the two calibrators, metrics, orchestration, and paper artifacts). The
-original workspace README is preserved at [`docs/agent-workspace.md`](docs/agent-workspace.md).
-
----
-
-## Citation
-
-```bibtex
-@inproceedings{sharma2025shorttext_ood_rl,
-  title     = {Calibrating Short-Text Generative Models for Out-of-Distribution
-               Detection with Reinforcement Learning},
-  author    = {Sharma, Siddharth and Genc, Sahika},
-  year      = {2025},
-  note      = {Evaluation code: https://github.com/deepbot86/rl-shorttext-ood-calibration}
-}
+```bash
+python scripts/make_tune_tiers.py                                    # configs/tune_stage1.yaml
+python run_sweep.py --tier configs/tune_stage1.yaml
+python scripts/propose_stage2.py --runs runs --tier configs/tune_stage1.yaml \
+    --out configs/tune_stage2.yaml --n 8                              # needs optuna
+python run_sweep.py --tier configs/tune_stage2.yaml
+python scripts/select_tuned.py --runs runs --tier configs/tune_stage1.yaml configs/tune_stage2.yaml \
+    --emit configs/tune_confirm.yaml --top 3 --seeds 1 2
+python run_sweep.py --tier configs/tune_confirm.yaml
+python scripts/make_final_tiers.py --runs runs \
+    --tiers configs/tune_stage1.yaml configs/tune_stage2.yaml configs/tune_confirm.yaml   # tuned_choice + final_tier*
+python scripts/make_grpo_tiers.py a --method entropy_rl   # then distance_rl, combined; run them
+python scripts/make_grpo_tiers.py b --runs runs --method entropy_rl   # stage b; run it
+python scripts/make_grpo_tiers.py decide --runs runs --method entropy_rl
+python scripts/make_grpo_final_tiers.py                   # grpo_final_tier*, grpo_tier_peft_*
+python scripts/make_peft_tiers.py tune                    # run tune_peft_*, then:
+python scripts/make_peft_tiers.py final --runs runs       # tier_peft_*
 ```
 
-Reproducibility principle followed throughout: **tables and figures are built only from real
-`results.json` files — no placeholder or remembered numbers.**
+## OOD protocol
+
+`configs/ood_pairings.yaml` is read by both training and evaluation.
+
+| ID dataset | Near-OOD | Far-OOD |
+|---|---|---|
+| CLINC150 (150 intents) | built-in out-of-scope class | TREC, SST-2 |
+| Banking77 (50 intents) | the 27 held-out intents | ATIS, CLINC150 out-of-scope |
+| MASSIVE en-US (40 intents) | the 20 held-out intents | MASSIVE de-DE (all 60 intents), SNIPS |
+
+Held-out intents are drawn with the run seed, so the ID / near-OOD class partition
+differs between seeds and is the same for every method within a seed. Near-OOD training
+examples are used by the RL phase only; supervised fine-tuning sees ID data only.
+
+## RL estimators and Table 5 (`tier3_rlalgo.yaml`)
+
+The ablation keeps the reward, the temperature head, the frozen reference policy and the
+KL coefficient fixed and changes the policy-gradient estimator (`train.rl_algo`, or
+`--rl-algo` for a single run):
+
+| `rl_algo` | Baseline / advantage | Update | KL to the reference |
+|---|---|---|---|
+| `self_critical` | reward of the sample minus reward of the greedy decode, standardised over the batch | one on-policy REINFORCE step per batch | separate loss term |
+| `grpo` | `group_size` samples per prompt; z-score of the reward within each prompt's group ([Shao et al., 2024](https://arxiv.org/abs/2402.03300)) | `ppo_epochs` clipped importance-ratio steps per batch | separate loss term |
+| `reinforce_pp` | return-to-go of the KL-shaped reward, normalised over all tokens in the batch ([Hu et al., 2025](https://arxiv.org/abs/2501.03262)) | `ppo_epochs` clipped importance-ratio steps per batch | subtracted from the reward per token |
+
+Two differences follow from the estimators themselves: `grpo` draws `group_size` (4)
+samples per prompt, and the two clipped-ratio estimators take `ppo_epochs` (2) updates
+per batch where `self_critical` takes one. All three sample and score without dropout.
+
+The grid is 3 models (T5-base, Qwen2.5-0.5B, GPT-2) x 2 datasets x 3 estimators x 3
+seeds. Runs with a non-default estimator get their own run id
+(`...__entropy_rl-grpo__...`), and the `self_critical` arm is the Entropy-RL runs of `tier1.yaml`
+(same run ids, fine-tuned checkpoints shared through `sft_cache/`). Table 5 uses this untuned setting.
+
+The tuned test runs of Tables 1-4 and 6 use **GRPO for Entropy-RL and DARL** and **self-critical for Combined**
+(`configs/grpo_final_tier*.yaml` vs `configs/final_tier*.yaml`). The GRPO keys were chosen on the validation
+split against the tuned self-critical setting, under a decision rule fixed before any GRPO result
+(`scripts/make_grpo_tiers.py`): Entropy-RL and DARL passed; Combined failed it on accuracy, and on the test
+split GRPO lowers Combined's accuracy sharply on decoder-only models, so Combined keeps self-critical.
+
+## Results and tables
+
+Every run writes `results.json` (plus the resolved `config.json`, `env.json` and a
+`pip_freeze.txt`) with:
+
+- detection: AUROC, AUPR, FPR@95 for near- and far-OOD, for the run's own score and for
+  every baseline detector. A score whose AUROC comes out below 0.5 is sign-flipped before
+  the metrics are computed (`calib/metrics.py::ood_detection_metrics`), for every method alike, so
+  reported AUROCs are never below 0.5;
+- calibration: ECE, token-level inference ECE, Brier, NLL;
+- selective generation: AURC, excess AURC, coverage at 5% risk;
+- ID quality: accuracy, macro-F1;
+- diagnostics: mean ID / near-OOD entropy and their gap.
+
+`python aggregate.py --runs runs` writes `runs/agg.csv` and prints console tables; the paper tables come
+from `scripts/paper_tables.py` (see "Reproducing the tables").
+
+Notes on what the numbers mean:
+
+- The Mahalanobis baseline and DARL use the same embedding: the mean encoder (or prompt)
+  state concatenated with the mean decoder (or response) state, with the gold label
+  teacher-forced for the ID reference set and the model's own greedy output at test time.
+- DARL's distance threshold `tau_d` is the 0.95 quantile of `d_min` over ID training
+  examples held out from the mixture fit.
+- MC-Dropout needs dropout in the model. Checkpoints trained without it (the default for
+  the Qwen, Llama-family and Pythia configurations) give identical passes, so the score
+  reduces to the entropy of the first label token.
+- `max_target_len` is 24 tokens, above the longest label of any dataset under any of the
+  nine tokenizers (21, a Banking77 intent under T5). Labels longer than `max_target_len`
+  would be truncated in fine-tuning and could never be matched exactly; fine-tuning logs
+  any such label and records it in `sft_meta.json`. Changing `max_target_len` needs new
+  fine-tuned checkpoints: a cached one trained with other settings is refused.
+
+`aggregate.py` and `paper_tables.py` only read completed runs and report the mean and sample standard
+deviation over seeds; validation (`val__`) and smoke (`smoke__`) runs are never used.
+
+## Hyperparameter tuning (validation split)
+
+`configs/tune_stage1.yaml` (written by `scripts/make_tune_tiers.py`) is a seeded random
+search over the DARL, Entropy-RL and Combined hyperparameters, and over the embedding
+used by the static Mahalanobis baseline. The search runs on 5 models x 3 datasets and is
+evaluated on validation data carved out of the training split (`base.holdout_val`):
+- 600 ID training examples are held out, at most 20% of the split;
+- 600 near-OOD training examples are held out, at most 50% of the pool.
+
+Neither held-out set is used for fine-tuning, RL or the Gaussian fits. Far-OOD is
+dropped and no test split is read. Validation runs have a `val__` run id and their own
+fine-tuned checkpoints, and `aggregate.py` keeps them out of the method tables.
+
+`select_tuned.py` compares each variant with `default` on the same (model, dataset, seed)
+and ranks variants by the mean paired gain minus one standard error. It selects one
+setting per method and architecture family, never per (model, dataset).
+
+## Reproducing the tables
+
+With every test config run into one directory (`runs/`, or `$DATA_ROOT/runs` with `run_all.sh`):
+
+| Table | Command |
+|---|---|
+| Settings behind the tuned rows | `python scripts/paper_tables.py settings --estimator mixed` |
+| 1 (CLINC150, Banking77) | `python scripts/paper_tables.py table1 --paper-only --estimator mixed --runs runs` |
+| 2 (decoder-only models) | `python scripts/paper_tables.py table2 --paper-only --estimator mixed --runs runs` |
+| 3 (MASSIVE) | `python scripts/paper_tables.py table3 --estimator mixed --runs runs` |
+| 4 (paired significance) | `python scripts/paper_tables.py table4 --estimator mixed --runs runs` |
+| 5 (RL estimators, untuned) | `python scripts/paper_tables.py table5 --runs runs` |
+| 6 (fine-tuning regime) | `python scripts/paper_tables.py table6 --estimator mixed --runs runs` |
+
+`--estimator mixed` takes Entropy-RL and DARL from the GRPO test runs and Combined from the self-critical
+ones; `--estimator sc` and `--estimator grpo` give the all-self-critical and all-GRPO versions. The outputs
+of these commands for the reported runs are in `results/`.
+
+## Compute
+
+Every run uses one GPU (NVIDIA H200 141 GB or B200 180 GB). Rerunning only the reported test results
+(Tables 1-6) from the released tuned settings takes 624 runs and about 210 GPU-hours (`results/07_compute.md`).
+Measured from the run logs, all the configs above, including the tuning, took about 525 GPU-hours:
+
+| Part | GPU-hours |
+|---|---|
+| Test runs, GRPO (Tables 1-4, 6) | 225 |
+| Test runs, self-critical (Tables 1-4, 6) | 54 |
+| Untuned grids and baselines | 42 |
+| Table 5 estimators | 5 |
+| Tuning, stages 1 / 2 / 2b | 96 |
+| GRPO check (validation) | 97 |
+| Adapter tuning | 5 |
+
+A single test run takes 5-110 minutes depending on the model, dataset and estimator (GRPO runs of the 1B
+models are the slowest).
+
+## Models, datasets and licences
+
+All models are public Hugging Face checkpoints; fine-tuned and calibrated weights are not
+included. Licences as listed on each model / dataset card:
+
+| Model | Hub id | Licence |
+|---|---|---|
+| BART-base | `facebook/bart-base` | Apache-2.0 |
+| T5-base | `google-t5/t5-base` | Apache-2.0 |
+| GPT-2 | `gpt2` | MIT |
+| Qwen2.5-0.5B | `Qwen/Qwen2.5-0.5B` | Apache-2.0 |
+| OPT-350M | `facebook/opt-350m` | OPT model licence (research use) |
+| Pythia-410M | `EleutherAI/pythia-410m` | Apache-2.0 |
+| SmolLM2-360M | `HuggingFaceTB/SmolLM2-360M` | Apache-2.0 |
+| TinyLlama-1.1B-Chat | `TinyLlama/TinyLlama-1.1B-Chat-v1.0` | Apache-2.0 |
+| OLMo-2-1B-Instruct | `allenai/OLMo-2-0425-1B-Instruct` | Apache-2.0 |
+
+| Dataset | Hub id (config) | Licence |
+|---|---|---|
+| CLINC150 | `clinc_oos` (`plus`) | CC BY 3.0 |
+| Banking77 | `banking77` | CC BY 4.0 |
+| MASSIVE | `AmazonScience/massive` (`en-US`, `de-DE`) | CC BY 4.0 |
+| ATIS | `tuetschek/atis` | see dataset card |
+| TREC | `trec` | see dataset card |
+| SST-2 | `glue` (`sst2`) | see dataset card |
+| SNIPS built-in intents | `snips_built_in_intents` | CC0 1.0 |
+
+## GPU smoke scripts
+
+The `tests/smoke_*.py` scripts exercise data loading, fine-tuning, both calibrators, PEFT
+and evaluation on about 50 examples with real models. They download models and datasets, are meant for a GPU, write to their own `runs_*`
+directories, and read the Hugging Face cache location from `CALIB_CACHE_DIR` (default
+`cache_dir`):
+
+```bash
+CUDA_VISIBLE_DEVICES=0 python tests/smoke_train.py
+```

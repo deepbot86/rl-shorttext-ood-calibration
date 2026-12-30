@@ -1,0 +1,36 @@
+# Environment for OLMo-2-1B-Instruct (configs/*olmo*.yaml), which needs transformers >= 4.47. Every other model uses
+# requirements.txt (transformers 4.45.2).
+#
+# trl is pinned to 0.16.1: the harness needs trl's AutoModelFor*WithValueHead
+# wrappers (calib/models/wrappers.py) and those classes are intact at 0.16.x under
+# transformers 4.50. The TRL PPO path (_ppo_train) is API-incompatible at this pin —
+# irrelevant, the OLMo-2 tiers use rl_algo: self_critical.
+#
+# Python 3.10–3.12 REQUIRED (numpy 1.26.4 has no wheels for 3.13+).
+torch==2.6.0
+transformers==4.50.3
+trl==0.16.1
+peft==0.15.2
+accelerate==1.5.2
+# datasets 3.x (not the old stack's 2.21): trl 0.16 requires datasets>=3.0, so the
+# 2.21 pin is uninstallable here. Verified under 3.3.2 that every source these tiers
+# need loads correctly (clinc_oos, banking77, tuetschek/atis, glue/sst2, trec) — and
+# trec, which 404s under the old stack's script-based 2.21 on fresh installs, loads
+# fine via the 3.x parquet path. trust_remote_code is a deprecated no-op here (warns).
+datasets==3.3.2
+evaluate==0.4.3
+huggingface_hub==0.29.3
+# OLMo-2 (above ~1.1B parameters) is fine-tuned with paged_adamw_8bit, which needs bitsandbytes.
+# Linux/CUDA only.
+bitsandbytes==0.45.3; platform_system == "Linux"
+
+numpy==1.26.4
+pyarrow==17.0.0  # pyarrow>=18 requires NumPy 2; datasets 3.3.2 needs >=15
+scipy==1.17.1
+scikit-learn==1.9.1
+pandas==3.0.6
+matplotlib==3.11.2
+seaborn==0.13.2
+PyYAML==6.0.2
+tqdm==4.67.1
+pytest==9.2.0

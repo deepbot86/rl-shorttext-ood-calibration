@@ -1,7 +1,7 @@
 % Use this file for citations not found in the ACL Anthology (contained in "anthology.bib").
 
 @inproceedings{lstm_crf,
-  title     = {Bidirectional LSTM-CRF Models for Sequence Tagging},
+  title     = {Bidirectional {LSTM-CRF} Models for Sequence Tagging},
   author    = {Huang, Zhiheng and Xu, Wei and Yu, Kai},
   booktitle = {Proceedings of the 2015 Conference on Empirical Methods in Natural Language Processing},
   year      = {2015},
@@ -29,17 +29,19 @@
     abstract = "Recently, neural models have shown superior performance over conventional models in NER tasks. These models use CNN to extract sub-word information along with RNN to predict a tag for each word. However, these models have been tested almost entirely on English texts. It remains unclear whether they perform similarly in other languages. We worked on Japanese NER using neural models and discovered two obstacles of the state-of-the-art model. First, CNN is unsuitable for extracting Japanese sub-word information. Secondly, a model predicting a tag for each word cannot extract an entity when a part of a word composes an entity. The contributions of this work are (1) verifying the effectiveness of the state-of-the-art NER model for Japanese, (2) proposing a neural model for predicting a tag for each character using word and character information. Experimentally obtained results demonstrate that our model outperforms the state-of-the-art neural English NER model in Japanese."
 }
 
-@article{bert_crf,
-  title     = {Detecting Potential Topics In News Using BERT, CRF and Wikipedia},
-  author    = {Jadhav, Swapnil Ashok},
-  journal   = {arXiv preprint arXiv:2002.11402},
-  year      = {2020},
-  url       = {https://arxiv.org/abs/2002.11402},
+@misc{bert_crf,
+  title         = {Detecting Potential Topics In News Using {BERT}, {CRF} and {Wikipedia}},
+  author        = {Jadhav, Swapnil Ashok},
+  year          = {2020},
+  eprint        = {2002.11402},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2002.11402},
+  url           = {https://arxiv.org/abs/2002.11402}
 }
 
 @inproceedings{bart-speller,
 author = {Sharma, Siddharth and Yang, Shiyun and Walimbe, Ajinkya and Sharma, Tarun and Delgado, Joaquin},
-title = {Striking the Right Chord: A Comprehensive Approach to Amazon Music Search Spell Correction},
+title = {Striking the Right Chord: A Comprehensive Approach to {A}mazon {M}usic Search Spell Correction},
 year = {2024},
 isbn = {9798400704314},
 publisher = {Association for Computing Machinery},
@@ -74,20 +76,14 @@ series = {CIKM '23}
 }
 
 @article{JMLR:v21:20-074,
-author = {Raffel, Colin and Shazeer, Noam and Roberts, Adam and Lee, Katherine and Narang, Sharan and Matena, Michael and Zhou, Yanqi and Li, Wei and Liu, Peter J.},
-title = {Exploring the limits of transfer learning with a unified text-to-text transformer},
-year = {2020},
-issue_date = {January 2020},
-publisher = {JMLR.org},
-volume = {21},
-number = {1},
-issn = {1532-4435},
-abstract = {Transfer learning, where a model is first pre-trained on a data-rich task before being fine-tuned on a downstream task, has emerged as a powerful technique in natural language processing (NLP). The effectiveness of transfer learning has given rise to a diversity of approaches, methodology, and practice. In this paper, we explore the landscape of transfer learning techniques for NLP by introducing a unified framework that converts all text-based language problems into a text-to-text format. Our systematic study compares pretraining objectives, architectures, unlabeled data sets, transfer approaches, and other factors on dozens of language understanding tasks. By combining the insights from our exploration with scale and our new "Colossal Clean Crawled Corpus", we achieve state-of-the-art results on many benchmarks covering summarization, question answering, text classification, and more. To facilitate future work on transfer learning for NLP, we release our data set, pre-trained models, and code.},
-journal = {J. Mach. Learn. Res.},
-month = jan,
-articleno = {140},
-numpages = {67},
-keywords = {deep learning, attention based models, multi-task learning, natural language processing, transfer learning}
+  author  = {Colin Raffel and Noam Shazeer and Adam Roberts and Katherine Lee and Sharan Narang and Michael Matena and Yanqi Zhou and Wei Li and Peter J. Liu},
+  title   = {Exploring the Limits of Transfer Learning with a Unified Text-to-Text {Transformer}},
+  journal = {Journal of Machine Learning Research},
+  year    = {2020},
+  volume  = {21},
+  number  = {140},
+  pages   = {1--67},
+  url     = {https://www.jmlr.org/papers/v21/20-074.html}
 }
 
 @article{10.1162/coli_a_00435,
@@ -96,29 +92,26 @@ keywords = {deep learning, attention based models, multi-task learning, natural 
     journal = {Computational Linguistics},
     volume = {48},
     number = {2},
-    pages = {321-342},
+    pages = {321--342},
     year = {2022},
     month = {06},
     abstract = {Short texts (STs) present in a variety of scenarios, including query, dialog, and entity names. Most of the exciting studies in neural machine translation (NMT) are focused on tackling open problems concerning long sentences rather than short ones. The intuition behind is that, with respect to human learning and processing, short sequences are generally regarded as easy examples. In this article, we first dispel this speculation via conducting preliminary experiments, showing that the conventional state-of-the-art NMT approach, namely, Transformer (Vaswani et al. 2017), still suffers from over-translation and mistranslation errors over STs. After empirically investigating the rationale behind this, we summarize two challenges in NMT for STs associated with translation error types above, respectively: (1) the imbalanced length distribution in training set intensifies model inference calibration over STs, leading to more over-translation cases on STs; and (2) the lack of contextual information forces NMT to have higher data uncertainty on short sentences, and thus NMT model is troubled by considerable mistranslation errors. Some existing approaches, like balancing data distribution for training (e.g., data upsampling) and complementing contextual information (e.g., introducing translation memory) can alleviate the translation issues in NMT for STs. We encourage researchers to investigate other challenges in NMT for STs, thus reducing ST translation errors and enhancing translation quality.},
     issn = {0891-2017},
     doi = {10.1162/coli_a_00435},
-    url = {https://doi.org/10.1162/coli\_a\_00435},
-    eprint = {https://direct.mit.edu/coli/article-pdf/48/2/321/2029089/coli\_a\_00435.pdf},
 }
 
 @inproceedings{ren2023ood_selective_generation,
   title     = {Out-of-Distribution Detection and Selective Generation for Conditional Language Models},
   author    = {Ren, Jie and Luo, Jiaming and Zhao, Yao and Krishna, Kundan and Saleh, Mohammad and Lakshminarayanan, Balaji and Liu, Peter J.},
-  booktitle = {International Conference on Learning Representations (ICLR)},
+  booktitle = {International Conference on Learning Representations},
   year      = {2023},
-  note      = {Spotlight presentation},
   url       = {https://openreview.net/forum?id=kJUS5nD0vPB},
 }
 
 @inproceedings{gal2016dropout,
-  title     = {Dropout as a Bayesian Approximation: Representing Model Uncertainty in Deep Learning},
+  title     = {Dropout as a {B}ayesian Approximation: Representing Model Uncertainty in Deep Learning},
   author    = {Gal, Yarin and Ghahramani, Zoubin},
-  booktitle = {Proceedings of the 33rd International Conference on Machine Learning (ICML 2016)},
+  booktitle = {Proceedings of the 33rd International Conference on Machine Learning},
   editor    = {Balcan, Maria Florina and Weinberger, Kilian Q.},
   series    = {Proceedings of Machine Learning Research},
   volume    = {48},
@@ -146,10 +139,10 @@ keywords = {deep learning, attention based models, multi-task learning, natural 
 title = {Entropy regularization methods for parameter space exploration},
 journal = {Information Sciences},
 volume = {622},
-pages = {476-489},
+pages = {476--489},
 year = {2023},
 issn = {0020-0255},
-doi = {https://doi.org/10.1016/j.ins.2022.11.099},
+doi = {10.1016/j.ins.2022.11.099},
 url = {https://www.sciencedirect.com/science/article/pii/S0020025522013901},
 author = {Shuai Han and Wenbo Zhou and Shuai Lü and Sheng Zhu and Xiaoyu Gong},
 keywords = {Reinforcement learning, Entropy regularization, Exploration, Parameter spaces, Deterministic policy gradients},
@@ -157,26 +150,26 @@ abstract = {Entropy regularization is an important approach to improve explorati
 }
 
 @inproceedings{heo2021adamp,
-    title={AdamP: Slowing Down the Slowdown for Momentum Optimizers on Scale-invariant Weights},
+    title={{AdamP}: Slowing Down the Slowdown for Momentum Optimizers on Scale-invariant Weights},
     author={Heo, Byeongho and Chun, Sanghyuk and Oh, Seong Joon and Han, Dongyoon and Yun, Sangdoo and Kim, Gyuwan and Uh, Youngjung and Ha, Jung-Woo},
     year={2021},
-    booktitle={International Conference on Learning Representations (ICLR)},
+    booktitle={International Conference on Learning Representations},
 }
 
 @inproceedings{rennie2017self,
-  title={Self-critical sequence training for image captioning},
-  author={Rennie, Steven and  et al.},
-  booktitle={Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition},
-  pages={7008--7016},
-  year={2017},
-  organization={IEEE}
+  title     = {Self-Critical Sequence Training for Image Captioning},
+  author    = {Rennie, Steven J. and Marcheret, Etienne and Mroueh, Youssef and Ross, Jerret and Goel, Vaibhava},
+  booktitle = {Proceedings of the IEEE Conference on Computer Vision and Pattern Recognition (CVPR)},
+  pages     = {1179--1195},
+  year      = {2017},
+  doi       = {10.1109/CVPR.2017.131}
 }
 
 @inproceedings{NIPS1999_464d828b,
  author = {Sutton, Richard S and McAllester, David and Singh, Satinder and Mansour, Yishay},
  booktitle = {Advances in Neural Information Processing Systems},
  editor = {S. Solla and T. Leen and K. M\"{u}ller},
- pages = {},
+ pages = {1057--1063},
  publisher = {MIT Press},
  title = {Policy Gradient Methods for Reinforcement Learning with Function Approximation},
  url = {https://proceedings.neurips.cc/paper_files/paper/1999/file/464d828b85b0bed98e80ade0a5c43b0f-Paper.pdf},
@@ -212,12 +205,13 @@ year={2017},
 url={https://openreview.net/forum?id=Hkg4TI9xl}
 }
 
-@unknown{kumar2019calibration,
+@misc{kumar2019calibration,
 author = {Kumar, Aviral and Sarawagi, Sunita},
 year = {2019},
 month = {03},
-pages = {},
 title = {Calibration of Encoder Decoder Models for Neural Machine Translation},
+eprint = {1903.00802},
+archivePrefix = {arXiv},
 doi = {10.48550/arXiv.1903.00802}
 }
 
@@ -240,12 +234,13 @@ doi = {10.48550/arXiv.1903.00802}
   author={Andrey Malinin and Mark John Francis Gales},
   booktitle={International Conference on Learning Representations},
   year={2021},
-  url={https://api.semanticscholar.org/CorpusID:231895728}
+  url={https://openreview.net/forum?id=jN5y-zb5Q7m}
 }
 
 @inproceedings{sharma2024amazonmusicspell,
-  title = {Striking the Right Chord: A Comprehensive Approach to Amazon Music Search Spell Correction},
-  author = {Sharma, Siddharth},
+  title = {Striking the Right Chord: A Comprehensive Approach to {A}mazon {M}usic Search Spell Correction},
+  author = {Sharma, Siddharth and Yang, Shiyun and Walimbe, Ajinkya and Sharma, Tarun and Delgado, Joaquin},
+  pages = {2940--2944},
   booktitle = {Proceedings of the 47th International ACM SIGIR Conference on Research and Development in Information Retrieval},
   year = {2024},
   doi = {10.1145/3626772.3661344},
@@ -254,7 +249,7 @@ doi = {10.48550/arXiv.1903.00802}
 
 @inproceedings{yu2020fewshot,
   title = {Few-Shot Generative Conversational Query Rewriting},
-  author = {Yu, Shi and Liu, Jiahua and Yang, Jingjing and Xiong, Chenyan and Bennett, Paul N. and Gao, Jianfeng and Liu, Zhiyuan},
+  author = {Yu, Shi and Liu, Jiahua and Yang, Jingqin and Xiong, Chenyan and Bennett, Paul N. and Gao, Jianfeng and Liu, Zhiyuan},
   booktitle = {Proceedings of the 43rd International ACM SIGIR Conference on Research and Development in Information Retrieval},
   pages = {1933--1936},
   year = {2020},
@@ -277,7 +272,8 @@ doi = {10.48550/arXiv.1903.00802}
 @inproceedings{goo2018slotgated,
   title = {Slot-Gated Modeling for Joint Slot Filling and Intent Prediction},
   author = {Goo, Chih-Wen and Gao, Guang and Hsu, Yun-Kai and Huo, Chih-Li and Chen, Tsung-Chieh and Hsu, Keng-Wei and Chen, Yun-Nung},
-  booktitle = {Proceedings of the 2018 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 2},
+  booktitle = {Proceedings of the 2018 Conference of the North American Chapter of the Association for Computational Linguistics: Human Language Technologies, Volume 2 (Short Papers)},
+  address = {New Orleans, Louisiana},
   pages = {753--757},
   year = {2018},
   publisher = {Association for Computational Linguistics},
@@ -287,7 +283,8 @@ doi = {10.48550/arXiv.1903.00802}
 @inproceedings{larson2019clinc150,
   title = {An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction},
   author = {Larson, Stefan and Mahendran, Anish and Peper, Joseph J. and Clarke, Christopher and Lee, Andrew and Hill, Parker and Kummerfeld, Jonathan K. and Leach, Kevin and Laurenzano, Michael A. and Tang, Lingjia and Mars, Jason},
-  booktitle = {Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing},
+  booktitle = {Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing ({EMNLP}-{IJCNLP})},
+  address = {Hong Kong, China},
   pages = {1311--1316},
   year = {2019},
   publisher = {Association for Computational Linguistics},
@@ -324,11 +321,13 @@ doi = {10.48550/arXiv.1903.00802}
   doi = {10.18653/v1/P17-1099}
 }
 
-@article{kadavath2022know,
+@misc{kadavath2022know,
   title={Language Models (Mostly) Know What They Know},
-  author={Kadavath, Saurav and Conerly, Tom and Askell, Amanda and others},
-  journal={arXiv preprint arXiv:2207.05221},
+  author={Kadavath, Saurav and Conerly, Tom and Askell, Amanda and Henighan, Tom and Drain, Dawn and Perez, Ethan and Schiefer, Nicholas and Hatfield-Dodds, Zac and DasSarma, Nova and Tran-Johnson, Eli and Johnston, Scott and El-Showk, Sheer and Jones, Andy and Elhage, Nelson and Hume, Tristan and Chen, Anna and Bai, Yuntao and Bowman, Sam and Fort, Stanislav and Ganguli, Deep and Hernandez, Danny and Jacobson, Josh and Kernion, Jackson and Kravec, Shauna and Lovitt, Liane and Ndousse, Kamal and Olsson, Catherine and Ringer, Sam and Amodei, Dario and Brown, Tom and Clark, Jack and Joseph, Nicholas and Mann, Ben and McCandlish, Sam and Olah, Chris and Kaplan, Jared},
   year={2022},
+  eprint={2207.05221},
+  archivePrefix={arXiv},
+  doi={10.48550/arXiv.2207.05221},
   url={https://arxiv.org/abs/2207.05221}
 }
 
@@ -340,36 +339,14 @@ doi = {10.48550/arXiv.1903.00802}
   year={2023},
   address={Singapore},
   publisher={Association for Computational Linguistics},
+  doi={10.18653/v1/2023.emnlp-main.330},
   url={https://aclanthology.org/2023.emnlp-main.330/}
-}
-
-@inproceedings{larson2019,
-    title = "An Evaluation Dataset for Intent Classification and Out-of-Scope Prediction",
-    author = "Larson, Stefan and
-      Mahendran, Anish and
-      Peper, Joseph J. and
-      Clarke, Christopher and
-      Lee, Andrew and
-      Hill, Parker and
-      Kummerfeld, Jonathan K. and
-      Leach, Kevin and
-      Laurenzano, Michael A. and
-      Tang, Lingjia and
-      Mars, Jason",
-    booktitle = "Proceedings of the 2019 Conference on Empirical Methods in Natural Language Processing and the 9th International Joint Conference on Natural Language Processing (EMNLP-IJCNLP)",
-    month = nov,
-    year = "2019",
-    address = "Hong Kong, China",
-    publisher = "Association for Computational Linguistics",
-    url = "https://aclanthology.org/D19-1131",
-    doi = "10.18653/v1/D19-1131",
-    pages = "1311--1316",
 }
 
 @inproceedings{lewis-etal-2020-bart,
   title = "{BART}: Denoising Sequence-to-Sequence Pre-training for Natural Language Generation, Translation, and Comprehension",
   author = "Lewis, Mike and Liu, Yinhan and Goyal, Naman and Ghazvininejad, Marjan and Mohamed, Abdelrahman and Levy, Omer and Stoyanov, Veselin and Zettlemoyer, Luke",
-  booktitle = "Proceedings of the 58th Annual Meeting of the Association for Computational Linguiastics",
+  booktitle = "Proceedings of the 58th Annual Meeting of the Association for Computational Linguistics",
   year = "2020",
   publisher = "Association for Computational Linguistics",
   address = "Online",
@@ -377,9 +354,630 @@ doi = {10.48550/arXiv.1903.00802}
   doi = "10.18653/v1/2020.acl-main.703",
 }
 
-@article{schulman2017proximal,
+@misc{schulman2017proximal,
   title={Proximal Policy Optimization Algorithms},
   author={Schulman, John and Wolski, Filip and Dhariwal, Prafulla and Radford, Alec and Klimov, Oleg},
-  journal={arXiv preprint arXiv:1707.06347},
-  year={2017}
+  year={2017},
+  eprint={1707.06347},
+  archivePrefix={arXiv},
+  doi={10.48550/arXiv.1707.06347},
+  url={https://arxiv.org/abs/1707.06347}
+}
+
+@inproceedings{fitzgerald2022massive,
+    title = "{MASSIVE}: A 1{M}-Example Multilingual Natural Language Understanding Dataset with 51 Typologically-Diverse Languages",
+    author = "FitzGerald, Jack  and
+      Hench, Christopher  and
+      Peris, Charith  and
+      Mackie, Scott  and
+      Rottmann, Kay  and
+      Sanchez, Ana  and
+      Nash, Aaron  and
+      Urbach, Liam  and
+      Kakarala, Vishesh  and
+      Singh, Richa  and
+      Ranganath, Swetha  and
+      Crist, Laurie  and
+      Britan, Misha  and
+      Leeuwis, Wouter  and
+      Tur, Gokhan  and
+      Natarajan, Prem",
+    editor = "Rogers, Anna  and
+      Boyd-Graber, Jordan  and
+      Okazaki, Naoaki",
+    booktitle = "Proceedings of the 61st Annual Meeting of the {A}ssociation for {C}omputational {L}inguistics (Volume 1: Long Papers)",
+    month = jul,
+    year = "2023",
+    address = "Toronto, Canada",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2023.acl-long.235/",
+    doi = "10.18653/v1/2023.acl-long.235",
+    pages = "4277--4302"
+}
+
+
+% ---- added for artifact citations (metadata verified against ACL Anthology / arXiv / Crossref) ----
+
+@inproceedings{casanueva-etal-2020-efficient,
+    title = "Efficient Intent Detection with Dual Sentence Encoders",
+    author = "Casanueva, I{\~n}igo  and
+      Tem{\v{c}}inas, Tadas  and
+      Gerz, Daniela  and
+      Henderson, Matthew  and
+      Vuli{\'c}, Ivan",
+    editor = "Wen, Tsung-Hsien  and
+      Celikyilmaz, Asli  and
+      Yu, Zhou  and
+      Papangelis, Alexandros  and
+      Eric, Mihail  and
+      Kumar, Anuj  and
+      Casanueva, I{\~n}igo  and
+      Shah, Rushin",
+    booktitle = "Proceedings of the 2nd Workshop on Natural Language Processing for Conversational {AI}",
+    month = jul,
+    year = "2020",
+    address = "Online",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2020.nlp4convai-1.5/",
+    doi = "10.18653/v1/2020.nlp4convai-1.5",
+    pages = "38--45"
+}
+
+@inproceedings{li-roth-2002-learning,
+    title = "Learning Question Classifiers",
+    author = "Li, Xin  and
+      Roth, Dan",
+    booktitle = "{COLING} 2002: The 19th International Conference on Computational Linguistics",
+    year = "2002",
+    pages = "1--7",
+    doi = "10.3115/1072228.1072378",
+    url = "https://aclanthology.org/C02-1150/"
+}
+
+@inproceedings{socher-etal-2013-recursive,
+    title = "Recursive Deep Models for Semantic Compositionality Over a Sentiment Treebank",
+    author = "Socher, Richard  and
+      Perelygin, Alex  and
+      Wu, Jean  and
+      Chuang, Jason  and
+      Manning, Christopher D.  and
+      Ng, Andrew  and
+      Potts, Christopher",
+    editor = "Yarowsky, David  and
+      Baldwin, Timothy  and
+      Korhonen, Anna  and
+      Livescu, Karen  and
+      Bethard, Steven",
+    booktitle = "Proceedings of the 2013 Conference on Empirical Methods in Natural Language Processing",
+    month = oct,
+    year = "2013",
+    address = "Seattle, Washington, USA",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/D13-1170/",
+    doi = "10.18653/v1/D13-1170",
+    pages = "1631--1642"
+}
+
+@inproceedings{hemphill-etal-1990-atis,
+    title = "The {ATIS} Spoken Language Systems Pilot Corpus",
+    author = "Hemphill, Charles T.  and
+      Godfrey, John J.  and
+      Doddington, George R.",
+    booktitle = "Speech and Natural Language: Proceedings of a Workshop Held at Hidden Valley, {P}ennsylvania, {J}une 24-27, 1990",
+    year = "1990",
+    pages = "96--101",
+    doi = "10.3115/116580.116613",
+    url = "https://aclanthology.org/H90-1021/"
+}
+
+@inproceedings{lester-etal-2021-power,
+    title = "The Power of Scale for Parameter-Efficient Prompt Tuning",
+    author = "Lester, Brian  and
+      Al-Rfou, Rami  and
+      Constant, Noah",
+    editor = "Moens, Marie-Francine  and
+      Huang, Xuanjing  and
+      Specia, Lucia  and
+      Yih, Scott Wen-tau",
+    booktitle = "Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing",
+    month = nov,
+    year = "2021",
+    address = "Online and Punta Cana, Dominican Republic",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2021.emnlp-main.243/",
+    doi = "10.18653/v1/2021.emnlp-main.243",
+    pages = "3045--3059"
+}
+
+@inproceedings{li-liang-2021-prefix,
+    title = "Prefix-Tuning: Optimizing Continuous Prompts for Generation",
+    author = "Li, Xiang Lisa  and
+      Liang, Percy",
+    editor = "Zong, Chengqing  and
+      Xia, Fei  and
+      Li, Wenjie  and
+      Navigli, Roberto",
+    booktitle = "Proceedings of the 59th Annual Meeting of the {A}ssociation for {C}omputational {L}inguistics and the 11th International Joint Conference on Natural Language Processing (Volume 1: Long Papers)",
+    month = aug,
+    year = "2021",
+    address = "Online",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2021.acl-long.353/",
+    doi = "10.18653/v1/2021.acl-long.353",
+    pages = "4582--4597"
+}
+
+@inproceedings{wolf-etal-2020-transformers,
+    title = "Transformers: State-of-the-Art Natural Language Processing",
+    author = "Wolf, Thomas  and
+      Debut, Lysandre  and
+      Sanh, Victor  and
+      Chaumond, Julien  and
+      Delangue, Clement  and
+      Moi, Anthony  and
+      Cistac, Pierric  and
+      Rault, Tim  and
+      Louf, Remi  and
+      Funtowicz, Morgan  and
+      Davison, Joe  and
+      Shleifer, Sam  and
+      von Platen, Patrick  and
+      Ma, Clara  and
+      Jernite, Yacine  and
+      Plu, Julien  and
+      Xu, Canwen  and
+      Le Scao, Teven  and
+      Gugger, Sylvain  and
+      Drame, Mariama  and
+      Lhoest, Quentin  and
+      Rush, Alexander",
+    editor = "Liu, Qun  and
+      Schlangen, David",
+    booktitle = "Proceedings of the 2020 Conference on Empirical Methods in Natural Language Processing: System Demonstrations",
+    month = oct,
+    year = "2020",
+    address = "Online",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2020.emnlp-demos.6/",
+    doi = "10.18653/v1/2020.emnlp-demos.6",
+    pages = "38--45"
+}
+
+@techreport{radford2019language,
+  title       = {Language Models are Unsupervised Multitask Learners},
+  author      = {Radford, Alec and Wu, Jeffrey and Child, Rewon and Luan, David and Amodei, Dario and Sutskever, Ilya},
+  institution = {OpenAI},
+  year        = {2019},
+  url         = {https://cdn.openai.com/better-language-models/language_models_are_unsupervised_multitask_learners.pdf}
+}
+
+@misc{yang2024qwen25,
+  title         = {{Qwen2.5} Technical Report},
+  author        = {An Yang and Baosong Yang and Beichen Zhang and Binyuan Hui and Bo Zheng and Bowen Yu and Chengyuan Li and Dayiheng Liu and Fei Huang and Haoran Wei and Huan Lin and Jian Yang and Jianhong Tu and Jianwei Zhang and Jianxin Yang and Jiaxi Yang and Jingren Zhou and Junyang Lin and Kai Dang and Keming Lu and Keqin Bao and Kexin Yang and Le Yu and Mei Li and Mingfeng Xue and Pei Zhang and Qin Zhu and Rui Men and Runji Lin and Tianhao Li and Tianyi Tang and Tingyu Xia and Xingzhang Ren and Xuancheng Ren and Yang Fan and Yang Su and Yichang Zhang and Yu Wan and Yuqiong Liu and Zeyu Cui and Zhenru Zhang and Zihan Qiu},
+  year          = {2024},
+  eprint        = {2412.15115},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2412.15115},
+  url           = {https://arxiv.org/abs/2412.15115}
+}
+
+@misc{zhang2022opt,
+  title         = {{OPT}: Open Pre-trained {Transformer} Language Models},
+  author        = {Susan Zhang and Stephen Roller and Naman Goyal and Mikel Artetxe and Moya Chen and Shuohui Chen and Christopher Dewan and Mona Diab and Xian Li and Xi Victoria Lin and Todor Mihaylov and Myle Ott and Sam Shleifer and Kurt Shuster and Daniel Simig and Punit Singh Koura and Anjali Sridhar and Tianlu Wang and Luke Zettlemoyer},
+  year          = {2022},
+  eprint        = {2205.01068},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2205.01068},
+  url           = {https://arxiv.org/abs/2205.01068}
+}
+
+@inproceedings{biderman2023pythia,
+  title     = {{Pythia}: A Suite for Analyzing Large Language Models Across Training and Scaling},
+  author    = {Stella Biderman and Hailey Schoelkopf and Quentin Anthony and Herbie Bradley and Kyle O'Brien and Eric Hallahan and Mohammad Aflah Khan and Shivanshu Purohit and USVSN Sai Prashanth and Edward Raff and Aviya Skowron and Lintang Sutawika and Oskar van der Wal},
+  booktitle = {Proceedings of the 40th International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {202},
+  pages     = {2397--2430},
+  publisher = {PMLR},
+  year      = {2023},
+  url       = {https://proceedings.mlr.press/v202/biderman23a.html}
+}
+
+@misc{allal2025smollm2,
+  title         = {{SmolLM2}: When {Smol} Goes Big -- Data-Centric Training of a Small Language Model},
+  author        = {Loubna Ben Allal and Anton Lozhkov and Elie Bakouch and Gabriel Mart{\'i}n Bl{\'a}zquez and Guilherme Penedo and Lewis Tunstall and Andr{\'e}s Marafioti and Hynek Kydl{\'i}{\v c}ek and Agust{\'i}n Piqueres Lajar{\'i}n and Vaibhav Srivastav and Joshua Lochner and Caleb Fahlgren and Xuan-Son Nguyen and Cl{\'e}mentine Fourrier and Ben Burtenshaw and Hugo Larcher and Haojun Zhao and Cyril Zakka and Mathieu Morlon and Colin Raffel and Leandro von Werra and Thomas Wolf},
+  year          = {2025},
+  eprint        = {2502.02737},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2502.02737},
+  url           = {https://arxiv.org/abs/2502.02737}
+}
+
+@misc{zhang2024tinyllama,
+  title         = {{TinyLlama}: An Open-Source Small Language Model},
+  author        = {Peiyuan Zhang and Guangtao Zeng and Tianduo Wang and Wei Lu},
+  year          = {2024},
+  eprint        = {2401.02385},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2401.02385},
+  url           = {https://arxiv.org/abs/2401.02385}
+}
+
+@misc{olmo20242,
+  title         = {2 {OLMo} 2 Furious},
+  author        = {{Team OLMo} and Pete Walsh and Luca Soldaini and Dirk Groeneveld and Kyle Lo and Shane Arora and Akshita Bhagia and Yuling Gu and Shengyi Huang and Matt Jordan and Nathan Lambert and Dustin Schwenk and Oyvind Tafjord and Taira Anderson and David Atkinson and Faeze Brahman and Christopher Clark and Pradeep Dasigi and Nouha Dziri and Allyson Ettinger and Michal Guerquin and David Heineman and Hamish Ivison and Pang Wei Koh and Jiacheng Liu and Saumya Malik and William Merrill and Lester James V. Miranda and Jacob Morrison and Tyler Murray and Crystal Nam and Jake Poznanski and Valentina Pyatkin and Aman Rangapur and Michael Schmitz and Sam Skjonsberg and David Wadden and Christopher Wilhelm and Michael Wilson and Luke Zettlemoyer and Ali Farhadi and Noah A. Smith and Hannaneh Hajishirzi},
+  year          = {2024},
+  eprint        = {2501.00656},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2501.00656},
+  url           = {https://arxiv.org/abs/2501.00656}
+}
+
+@misc{lambert2024tulu3,
+  title         = {{T\"ulu} 3: Pushing Frontiers in Open Language Model Post-Training},
+  author        = {Nathan Lambert and Jacob Morrison and Valentina Pyatkin and Shengyi Huang and Hamish Ivison and Faeze Brahman and Lester James V. Miranda and Alisa Liu and Nouha Dziri and Shane Lyu and Yuling Gu and Saumya Malik and Victoria Graf and Jena D. Hwang and Jiangjiang Yang and Ronan Le Bras and Oyvind Tafjord and Chris Wilhelm and Luca Soldaini and Noah A. Smith and Yizhong Wang and Pradeep Dasigi and Hannaneh Hajishirzi},
+  year          = {2024},
+  eprint        = {2411.15124},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2411.15124},
+  url           = {https://arxiv.org/abs/2411.15124}
+}
+
+@inproceedings{casanueva2020efficient,
+    title = "Efficient Intent Detection with Dual Sentence Encoders",
+    author = "Casanueva, I{\~n}igo  and
+      Tem{\v{c}}inas, Tadas  and
+      Gerz, Daniela  and
+      Henderson, Matthew  and
+      Vuli{\'c}, Ivan",
+    editor = "Wen, Tsung-Hsien  and
+      Celikyilmaz, Asli  and
+      Yu, Zhou  and
+      Papangelis, Alexandros  and
+      Eric, Mihail  and
+      Kumar, Anuj  and
+      Casanueva, I{\~n}igo  and
+      Shah, Rushin",
+    booktitle = "Proceedings of the 2nd Workshop on Natural Language Processing for Conversational {AI}",
+    month = jul,
+    year = "2020",
+    address = "Online",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2020.nlp4convai-1.5/",
+    doi = "10.18653/v1/2020.nlp4convai-1.5",
+    pages = "38--45"
+}
+
+@inproceedings{fitzgerald2023massive,
+    title = "{MASSIVE}: A 1{M}-Example Multilingual Natural Language Understanding Dataset with 51 Typologically-Diverse Languages",
+    author = "FitzGerald, Jack  and
+      Hench, Christopher  and
+      Peris, Charith  and
+      Mackie, Scott  and
+      Rottmann, Kay  and
+      Sanchez, Ana  and
+      Nash, Aaron  and
+      Urbach, Liam  and
+      Kakarala, Vishesh  and
+      Singh, Richa  and
+      Ranganath, Swetha  and
+      Crist, Laurie  and
+      Britan, Misha  and
+      Leeuwis, Wouter  and
+      Tur, Gokhan  and
+      Natarajan, Prem",
+    editor = "Rogers, Anna  and
+      Boyd-Graber, Jordan  and
+      Okazaki, Naoaki",
+    booktitle = "Proceedings of the 61st Annual Meeting of the {A}ssociation for {C}omputational {L}inguistics (Volume 1: Long Papers)",
+    month = jul,
+    year = "2023",
+    address = "Toronto, Canada",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2023.acl-long.235/",
+    doi = "10.18653/v1/2023.acl-long.235",
+    pages = "4277--4302"
+}
+
+@inproceedings{li2002learning,
+    title = "Learning Question Classifiers",
+    author = "Li, Xin  and
+      Roth, Dan",
+    booktitle = "{COLING} 2002: The 19th International Conference on Computational Linguistics",
+    year = "2002",
+    pages = "1--7",
+    doi = "10.3115/1072228.1072378",
+    url = "https://aclanthology.org/C02-1150/"
+}
+
+@inproceedings{socher2013recursive,
+    title = "Recursive Deep Models for Semantic Compositionality Over a Sentiment Treebank",
+    author = "Socher, Richard  and
+      Perelygin, Alex  and
+      Wu, Jean  and
+      Chuang, Jason  and
+      Manning, Christopher D.  and
+      Ng, Andrew  and
+      Potts, Christopher",
+    editor = "Yarowsky, David  and
+      Baldwin, Timothy  and
+      Korhonen, Anna  and
+      Livescu, Karen  and
+      Bethard, Steven",
+    booktitle = "Proceedings of the 2013 Conference on Empirical Methods in Natural Language Processing",
+    month = oct,
+    year = "2013",
+    address = "Seattle, Washington, USA",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/D13-1170/",
+    doi = "10.18653/v1/D13-1170",
+    pages = "1631--1642"
+}
+
+@inproceedings{hemphill1990atis,
+    title = "The {ATIS} Spoken Language Systems Pilot Corpus",
+    author = "Hemphill, Charles T.  and
+      Godfrey, John J.  and
+      Doddington, George R.",
+    booktitle = "Speech and Natural Language: Proceedings of a Workshop Held at Hidden Valley, {P}ennsylvania, {J}une 24-27, 1990",
+    year = "1990",
+    pages = "96--101",
+    doi = "10.3115/116580.116613",
+    url = "https://aclanthology.org/H90-1021/"
+}
+
+
+
+
+@misc{shao2024deepseekmath,
+  title         = {{DeepSeekMath}: Pushing the Limits of Mathematical Reasoning in Open Language Models},
+  author        = {Zhihong Shao and Peiyi Wang and Qihao Zhu and Runxin Xu and Junxiao Song and Xiao Bi and Haowei Zhang and Mingchuan Zhang and Y. K. Li and Y. Wu and Daya Guo},
+  year          = {2024},
+  eprint        = {2402.03300},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2402.03300},
+  url           = {https://arxiv.org/abs/2402.03300}
+}
+
+@misc{hu2025reinforcepp,
+  title         = {{REINFORCE++}: Stabilizing Critic-Free Policy Optimization with Global Advantage Normalization},
+  author        = {Jian Hu and Jason Klein Liu and Haotian Xu and Wei Shen},
+  year          = {2025},
+  eprint        = {2501.03262},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.2501.03262},
+  url           = {https://arxiv.org/abs/2501.03262}
+}
+
+@misc{coucke2018snips,
+  title         = {{Snips Voice Platform}: An embedded Spoken Language Understanding system for private-by-design voice interfaces},
+  author        = {Alice Coucke and Alaa Saade and Adrien Ball and Th{\'e}odore Bluche and Alexandre Caulier and David Leroy and Cl{\'e}ment Doumouro and Thibault Gisselbrecht and Francesco Caltagirone and Thibaut Lavril and Ma{\"e}l Primet and Joseph Dureau},
+  year          = {2018},
+  eprint        = {1805.10190},
+  archivePrefix = {arXiv},
+  doi           = {10.48550/arXiv.1805.10190},
+  url           = {https://arxiv.org/abs/1805.10190}
+}
+
+@inproceedings{liu2020energy,
+  title     = {Energy-based Out-of-distribution Detection},
+  author    = {Weitang Liu and Xiaoyun Wang and John D. Owens and Yixuan Li},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2020},
+  volume    = {33},
+  pages     = {21464--21475},
+  publisher = {Curran Associates, Inc.},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2020/hash/f5496252609c43eb8a3d147ab9b9c006-Abstract.html}
+}
+
+@inproceedings{lee2018simple,
+  title     = {A Simple Unified Framework for Detecting Out-of-Distribution Samples and Adversarial Attacks},
+  author    = {Kimin Lee and Kibok Lee and Honglak Lee and Jinwoo Shin},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2018},
+  volume    = {31},
+  pages     = {7167--7177},
+  publisher = {Curran Associates, Inc.},
+  url       = {https://proceedings.neurips.cc/paper_files/paper/2018/hash/abdeb6f575ac5c6676b747bca8d09cc2-Abstract.html}
+}
+
+@inproceedings{guo2017calibration,
+  title     = {On Calibration of Modern Neural Networks},
+  author    = {Chuan Guo and Geoff Pleiss and Yu Sun and Kilian Q. Weinberger},
+  booktitle = {Proceedings of the 34th International Conference on Machine Learning},
+  series    = {Proceedings of Machine Learning Research},
+  volume    = {70},
+  pages     = {1321--1330},
+  publisher = {PMLR},
+  year      = {2017},
+  url       = {https://proceedings.mlr.press/v70/guo17a.html}
+}
+
+@inproceedings{hu2022lora,
+  title     = {{LoRA}: Low-Rank Adaptation of Large Language Models},
+  author    = {Edward J. Hu and Yelong Shen and Phillip Wallis and Zeyuan Allen-Zhu and Yuanzhi Li and Shean Wang and Lu Wang and Weizhu Chen},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2022},
+  url       = {https://openreview.net/forum?id=nZeVKeeFYf9}
+}
+
+@inproceedings{geifman2017selective,
+  title     = {Selective Classification for Deep Neural Networks},
+  author    = {Yonatan Geifman and Ran El-Yaniv},
+  booktitle = {Advances in Neural Information Processing Systems},
+  year      = {2017},
+  volume    = {30},
+  pages     = {4885--4894},
+  url       = {https://dl.acm.org/doi/10.5555/3295222.3295241}
+}
+
+@inproceedings{vanhasselt2016deep,
+  title     = {Deep Reinforcement Learning with Double {Q}-Learning},
+  author    = {van Hasselt, Hado and Guez, Arthur and Silver, David},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume    = {30},
+  year      = {2016},
+  pages     = {2094--2100},
+  doi       = {10.1609/aaai.v30i1.10295}
+}
+
+@inproceedings{zadrozny2002transforming,
+  title     = {Transforming Classifier Scores into Accurate Multiclass Probability Estimates},
+  author    = {Zadrozny, Bianca and Elkan, Charles},
+  booktitle = {Proceedings of the Eighth ACM SIGKDD International Conference on Knowledge Discovery and Data Mining},
+  pages     = {694--699},
+  year      = {2002},
+  doi       = {10.1145/775047.775151}
+}
+
+@inproceedings{jones2021selective,
+  title     = {Selective Classification Can Magnify Disparities Across Groups},
+  author    = {Jones, Erik and Sagawa, Shiori and Koh, Pang Wei and Kumar, Ananya and Liang, Percy},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2021},
+  url       = {https://openreview.net/forum?id=N0M_4BkQ05i}
+}
+
+@inproceedings{ziems-etal-2022-value,
+    title = "{VALUE}: {U}nderstanding Dialect Disparity in {NLU}",
+    author = "Ziems, Caleb  and
+      Chen, Jiaao  and
+      Harris, Camille  and
+      Anderson, Jessica  and
+      Yang, Diyi",
+    editor = "Muresan, Smaranda  and
+      Nakov, Preslav  and
+      Villavicencio, Aline",
+    booktitle = "Proceedings of the 60th Annual Meeting of the {A}ssociation for {C}omputational {L}inguistics (Volume 1: Long Papers)",
+    month = may,
+    year = "2022",
+    address = "Dublin, Ireland",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2022.acl-long.258/",
+    doi = "10.18653/v1/2022.acl-long.258",
+    pages = "3701--3720"
+}
+
+@inproceedings{zhou-etal-2024-relying,
+    title = "Relying on the Unreliable: The Impact of Language Models' Reluctance to Express Uncertainty",
+    author = "Zhou, Kaitlyn  and
+      Hwang, Jena D.  and
+      Ren, Xiang  and
+      Sap, Maarten",
+    editor = "Ku, Lun-Wei  and
+      Martins, Andre  and
+      Srikumar, Vivek",
+    booktitle = "Proceedings of the 62nd Annual Meeting of the {A}ssociation for {C}omputational {L}inguistics (Volume 1: Long Papers)",
+    month = aug,
+    year = "2024",
+    address = "Bangkok, Thailand",
+    publisher = "Association for Computational Linguistics",
+    url = "https://aclanthology.org/2024.acl-long.198/",
+    doi = "10.18653/v1/2024.acl-long.198",
+    pages = "3623--3643"
+}
+
+@article{mnih2015human,
+  title   = {Human-level control through deep reinforcement learning},
+  author  = {Mnih, Volodymyr and Kavukcuoglu, Koray and Silver, David and Rusu, Andrei A. and Veness, Joel and Bellemare, Marc G. and Graves, Alex and Riedmiller, Martin and Fidjeland, Andreas K. and Ostrovski, Georg and Petersen, Stig and Beattie, Charles and Sadik, Amir and Antonoglou, Ioannis and King, Helen and Kumaran, Dharshan and Wierstra, Daan and Legg, Shane and Hassabis, Demis},
+  journal = {Nature},
+  volume  = {518},
+  number  = {7540},
+  pages   = {529--533},
+  year    = {2015},
+  doi     = {10.1038/nature14236}
+}
+
+@inproceedings{naeini2015obtaining,
+  title     = {Obtaining Well Calibrated Probabilities Using {B}ayesian Binning},
+  author    = {Naeini, Mahdi Pakdaman and Cooper, Gregory F. and Hauskrecht, Milos},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  volume    = {29},
+  year      = {2015},
+  pages     = {2901--2907},
+  doi       = {10.1609/aaai.v29i1.9602}
+}
+
+@inproceedings{hendrycks2019deep,
+  title     = {Deep Anomaly Detection with {Outlier Exposure}},
+  author    = {Hendrycks, Dan and Mazeika, Mantas and Dietterich, Thomas},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2019},
+  url       = {https://openreview.net/forum?id=HyxCxhRcY7}
+}
+
+@inproceedings{podolskiy2021revisiting,
+  title     = {Revisiting {M}ahalanobis Distance for {Transformer}-Based Out-of-Domain Detection},
+  author    = {Podolskiy, Alexander and Lipin, Dmitry and Bout, Andrey and Artemova, Ekaterina and Piontkovskaya, Irina},
+  booktitle = {Proceedings of the AAAI Conference on Artificial Intelligence},
+  year      = {2021},
+  volume    = {35},
+  pages     = {13675--13682},
+  doi       = {10.1609/aaai.v35i15.17612},
+  url       = {https://ojs.aaai.org/index.php/AAAI/article/view/17612}
+}
+
+@inproceedings{liu-etal-2024-good,
+  title     = {How Good Are {LLM}s at Out-of-Distribution Detection?},
+  author    = {Liu, Bo and Zhan, Li-Ming and Lu, Zexin and Feng, Yujie and Xue, Lei and Wu, Xiao-Ming},
+  booktitle = {Proceedings of the 2024 Joint International Conference on Computational Linguistics, Language Resources and Evaluation ({LREC}-{COLING} 2024)},
+  month     = may,
+  year      = {2024},
+  address   = {Torino, Italia},
+  publisher = {ELRA and ICCL},
+  url       = {https://aclanthology.org/2024.lrec-main.720/},
+  doi       = {10.63317/44jj95q5326s},
+  pages     = {8211--8222}
+}
+
+@inproceedings{damani2026beyond,
+  title     = {Beyond Binary Rewards: Training {LM}s to Reason About Their Uncertainty},
+  author    = {Damani, Mehul and Puri, Isha and Slocum, Stewart and Shenfeld, Idan and Choshen, Leshem and Kim, Yoon and Andreas, Jacob},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2026},
+  pages     = {59456--59493},
+  url       = {https://proceedings.iclr.cc/paper_files/paper/2026/hash/615675cc6e94ddb1a783904fb178b5f6-Abstract-Conference.html}
+}
+
+@inproceedings{chen2026beyond,
+  title     = {Beyond the Known: An Unknown-Aware Large Language Model for Open-Set Text Classification},
+  author    = {Chen, Xi and Qin, Chuan and Wang, Ziqi and Hu, Shasha and Wang, Chao and Zhu, Hengshu and Xiong, Hui},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2026},
+  pages     = {58144--58168},
+  url       = {https://proceedings.iclr.cc/paper_files/paper/2026/hash/5f63999aa6b4011a3615c2508c622821-Abstract-Conference.html}
+}
+
+@inproceedings{baniharouni2026rewarding,
+  title     = {Rewarding Doubt: A Reinforcement Learning Approach to Calibrated Confidence Expression of Large Language Models},
+  author    = {Bani-Harouni, David and Pellegrini, Chantal and Stangel, Paul and {\"O}zsoy, Ege and Zaripova, Kamilia and Navab, Nassir and Keicher, Matthias},
+  booktitle = {International Conference on Learning Representations},
+  year      = {2026},
+  pages     = {117927--117943},
+  url       = {https://proceedings.iclr.cc/paper_files/paper/2026/hash/bf8065446507b0d3842838564ac4f1f3-Abstract-Conference.html}
+}
+
+@inproceedings{yaldiz-etal-2026-balancing,
+  title     = {Balancing Classification and Calibration Performance in Decision-Making {LLM}s via Calibration Aware Reinforcement Learning},
+  author    = {Yaldiz, Duygu Nur and Spiliopoulou, Evangelia and Qi, Zheng and Varia, Siddharth and Doss, Srikanth and Pappas, Nikolaos},
+  booktitle = {Findings of the {A}ssociation for {C}omputational {L}inguistics: {ACL} 2026},
+  month     = jul,
+  year      = {2026},
+  address   = {San Diego, California, United States},
+  publisher = {Association for Computational Linguistics},
+  url       = {https://aclanthology.org/2026.findings-acl.610/},
+  doi       = {10.18653/v1/2026.findings-acl.610},
+  pages     = {12537--12553}
+}
+
+@inproceedings{zhou-etal-2021-contrastive,
+  title     = {Contrastive Out-of-Distribution Detection for Pretrained {Transformers}},
+  author    = {Zhou, Wenxuan and Liu, Fangyu and Chen, Muhao},
+  booktitle = {Proceedings of the 2021 Conference on Empirical Methods in Natural Language Processing},
+  pages     = {1100--1111},
+  address   = {Online and Punta Cana, Dominican Republic},
+  publisher = {Association for Computational Linguistics},
+  url       = {https://aclanthology.org/2021.emnlp-main.84/},
+  doi       = {10.18653/v1/2021.emnlp-main.84},
+  year      = {2021}
 }

@@ -7,7 +7,7 @@ Reads a tier YAML (base config + eval knobs), merges the axis values, then:
 
 Invoked by run_sweep.py as:
   CUDA_VISIBLE_DEVICES=<g> python train_eval.py --tier configs/tier1.yaml \
-      --model M --dataset D --method ME --ft-regime full --seed S [--smoke]
+      --model M --dataset D --method ME --ft-regime full --seed S [--rl-algo A] [--smoke]
 """
 
 import argparse
@@ -20,7 +20,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 
 import yaml
 
-from calib.config import config_from_dict, is_run_complete, set_global_seed
+from calib.config import config_for_run, is_run_complete, set_global_seed
 from calib.data import load_bundle
 from calib.eval import run_eval
 from calib.rl import run_distance_rl, run_entropy_rl
@@ -29,14 +29,14 @@ from calib.train import run_sft
 logging.basicConfig(level=logging.INFO, format="%(asctime)s %(levelname)s %(message)s")
 logger = logging.getLogger("train_eval")
 
-RL_METHODS = {"entropy_rl", "distance_rl", "combined"}
-
-
-def build_cfg(tier: dict, args) -> "ExperimentConfig":
-    d = dict(tier.get("base", {}))
-    d.update(model=args.model, dataset=args.dataset, method=args.method,
-             ft_regime=args.ft_regime, seed=args.seed, smoke=args.smoke)
-    return config_from_dict(d)
+def build_cfg(tier: dict, args):
+    from run_sweep import variant_overrides
+    variant = getattr(args, "variant", None) or ""
+    extra = {"variant": variant} if variant else {}
+    return config_for_run(tier.get("base"), model=args.model, dataset=args.dataset,
+                          method=args.method, ft_regime=args.ft_regime, seed=args.seed,
+                          rl_algo=args.rl_algo, smoke=args.smoke,
+                          overrides=variant_overrides(tier, variant), **extra)
 
 
 def main():
@@ -47,11 +47,15 @@ def main():
     ap.add_argument("--method", required=True)
     ap.add_argument("--ft-regime", dest="ft_regime", default="full")
     ap.add_argument("--seed", type=int, default=0)
+    ap.add_argument("--rl-algo", dest="rl_algo", default=None,
+                    help="entropy_rl estimator; overrides base.train.rl_algo of the tier")
+    ap.add_argument("--variant", default=None, help="name of a tier `variants` entry")
     ap.add_argument("--smoke", action="store_true")
     ap.add_argument("--output-root", dest="output_root", default=None)
     args = ap.parse_args()
 
-    tier = yaml.safe_load(open(args.tier).read())
+    with open(args.tier) as f:
+        tier = yaml.safe_load(f)
     ev = tier.get("eval", {})
     if args.output_root:
         tier.setdefault("base", {})["output_root"] = args.output_root
@@ -65,7 +69,8 @@ def main():
     logger.info("RUN %s", cfg.exp_id)
     bundle = load_bundle(cfg.dataset, cfg.cache_dir, seed=cfg.seed,
                          smoke=cfg.smoke, smoke_size=cfg.smoke_size,
-                         max_test=None if cfg.smoke else ev.get("max_test"))
+                         max_test=None if cfg.smoke else ev.get("max_test"),
+                         holdout_val=cfg.holdout_val, val_size=cfg.val_size)
 
     sft_path = run_sft(cfg, bundle=bundle)
 

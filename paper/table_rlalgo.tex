@@ -1,0 +1,46 @@
+% RL-optimizer ablation for Entropy-RL: self-critical vs GRPO vs REINFORCE++.
+% Re-run (fixed code), 3 seeds (0-2), untuned default Entropy-RL setting (configs/tier3_rlalgo.yaml;
+% self-critical rows from configs/tier1.yaml). Values transcribed from the node's
+% scripts/paper_tables.py table5; check against that output.
+% The enclosing table* in evaluation_appendix.tex also holds the PEFT ablation.
+\begin{tabular}{ll cccc}
+\toprule
+ & Optimizer & AUROC$\uparrow$ & ECE$\downarrow$ & Acc.$\uparrow$ & far-AUROC$\uparrow$ \\
+\midrule
+\multicolumn{6}{l}{\textit{T5-base $\times$ CLINC150}} \\
+ & Self-critical & 0.949\,$\pm$\,0.010 & 0.066\,$\pm$\,0.003 & 0.912\,$\pm$\,0.004 & 0.967\,$\pm$\,0.003 \\
+ & GRPO & \textbf{0.951\,$\pm$\,0.010} & 0.066\,$\pm$\,0.003 & 0.913\,$\pm$\,0.005 & 0.968\,$\pm$\,0.003 \\
+ & REINFORCE++ & 0.947\,$\pm$\,0.010 & 0.067\,$\pm$\,0.002 & 0.911\,$\pm$\,0.003 & 0.966\,$\pm$\,0.004 \\
+\addlinespace
+\multicolumn{6}{l}{\textit{T5-base $\times$ Banking77}} \\
+ & Self-critical & 0.735\,$\pm$\,0.021 & 0.179\,$\pm$\,0.020 & 0.782\,$\pm$\,0.025 & 0.976\,$\pm$\,0.009 \\
+ & GRPO & \textbf{0.757\,$\pm$\,0.032} & 0.185\,$\pm$\,0.020 & 0.777\,$\pm$\,0.027 & 0.976\,$\pm$\,0.009 \\
+ & REINFORCE++ & 0.722\,$\pm$\,0.013 & 0.179\,$\pm$\,0.019 & 0.784\,$\pm$\,0.023 & 0.977\,$\pm$\,0.007 \\
+\addlinespace
+\multicolumn{6}{l}{\textit{Qwen2.5-0.5B $\times$ CLINC150}} \\
+ & Self-critical & 0.957\,$\pm$\,0.003 & 0.041\,$\pm$\,0.010 & 0.950\,$\pm$\,0.012 & 0.957\,$\pm$\,0.007 \\
+ & GRPO & \textbf{0.962\,$\pm$\,0.002} & 0.034\,$\pm$\,0.009 & 0.948\,$\pm$\,0.012 & 0.971\,$\pm$\,0.012 \\
+ & REINFORCE++ & 0.961\,$\pm$\,0.003 & 0.036\,$\pm$\,0.013 & 0.951\,$\pm$\,0.014 & 0.966\,$\pm$\,0.012 \\
+\addlinespace
+\multicolumn{6}{l}{\textit{Qwen2.5-0.5B $\times$ Banking77}} \\
+ & Self-critical & 0.872\,$\pm$\,0.046 & 0.036\,$\pm$\,0.007 & 0.944\,$\pm$\,0.001 & 0.992\,$\pm$\,0.002 \\
+ & GRPO & \textbf{0.925\,$\pm$\,0.024} & 0.033\,$\pm$\,0.008 & 0.932\,$\pm$\,0.005 & 0.959\,$\pm$\,0.028 \\
+ & REINFORCE++ & 0.887\,$\pm$\,0.025 & 0.044\,$\pm$\,0.010 & 0.943\,$\pm$\,0.008 & 0.992\,$\pm$\,0.001 \\
+\addlinespace
+\multicolumn{6}{l}{\textit{GPT-2 $\times$ CLINC150}} \\
+ & Self-critical & 0.941\,$\pm$\,0.004 & 0.059\,$\pm$\,0.014 & 0.925\,$\pm$\,0.015 & 0.971\,$\pm$\,0.002 \\
+ & GRPO & \textbf{0.943\,$\pm$\,0.005} & 0.063\,$\pm$\,0.013 & 0.921\,$\pm$\,0.013 & 0.976\,$\pm$\,0.002 \\
+ & REINFORCE++ & 0.942\,$\pm$\,0.004 & 0.056\,$\pm$\,0.011 & 0.927\,$\pm$\,0.013 & 0.970\,$\pm$\,0.001 \\
+\addlinespace
+\multicolumn{6}{l}{\textit{GPT-2 $\times$ Banking77}} \\
+ & Self-critical & 0.822\,$\pm$\,0.018 & 0.086\,$\pm$\,0.006 & 0.902\,$\pm$\,0.009 & 0.988\,$\pm$\,0.001 \\
+ & GRPO & \textbf{0.829\,$\pm$\,0.012} & 0.105\,$\pm$\,0.009 & 0.880\,$\pm$\,0.009 & 0.990\,$\pm$\,0.001 \\
+ & REINFORCE++ & 0.789\,$\pm$\,0.005 & 0.079\,$\pm$\,0.017 & 0.907\,$\pm$\,0.020 & 0.986\,$\pm$\,0.002 \\
+\bottomrule
+\end{tabular}\par
+\caption{RL-optimizer ablation for \textbf{Entropy-RL} on CLINC150 and Banking77 (identical
+reward and KL budget, one untuned setting for all three optimizers; mean$\pm$std over 3 seeds;
+best mean AUROC per setting in bold). The three optimizers agree within 0.005 near-OOD AUROC
+on CLINC150 and within about 0.05 on Banking77, and \textbf{GRPO has the highest mean in all
+six settings}.}
+\label{tab:rlalgo}

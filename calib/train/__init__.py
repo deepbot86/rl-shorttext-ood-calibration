@@ -1,4 +1,4 @@
-"""calib.train — supervised fine-tuning (cached/shared) and RL post-training."""
+"""calib.train — supervised fine-tuning (cached/shared)."""
 
 from calib.train.sft import run_sft, sft_checkpoint_path
 

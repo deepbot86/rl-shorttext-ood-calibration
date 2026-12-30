@@ -2,8 +2,8 @@
 
 `extract_embeddings(model, tokenizer, texts, targets=None) -> (z_enc, z_dec)`
 
-These pooled representations feed the GMM in DARL (distance-rl-calibration
-skill) and the static Mahalanobis / RMD baseline (Ren et al. 2023). Hidden states
+These pooled representations feed the GMM in DARL and the static Mahalanobis
+baseline (Ren et al. 2023). Hidden states
 are pre-logits, so temperature scaling does not affect them; we read them from
 the underlying backbone (`model.pretrained_model` if a wrapper is passed).
 
@@ -13,8 +13,8 @@ the underlying backbone (`model.pretrained_model` if a wrapper is passed).
   * decoder-only: z_enc = mean-pooled last hidden state over the PROMPT tokens;
     z_dec = mean-pooled last hidden state over the CONTINUATION tokens.
 
-Returns CPU float64 numpy arrays (the GMM must be fit off-GPU in float64 — see the
-distance-rl-calibration skill's numerical pitfalls).
+Returns CPU float64 numpy arrays (the GMM is fit off-GPU in float64 for
+numerical stability).
 """
 
 from __future__ import annotations
@@ -24,11 +24,33 @@ from typing import List, Optional, Tuple
 import numpy as np
 import torch
 
+from calib.framing import causal_target
 from calib.models.temp_head import masked_mean
 
 
 def _base(model):
     return getattr(model, "pretrained_model", model)
+
+
+def _real_positions(hidden, mask):
+    """Drop the virtual-token positions a prompt-tuned model prepends, so `hidden`
+    lines up with the token mask again."""
+    extra = hidden.size(1) - mask.size(1)
+    return hidden[:, extra:] if extra > 0 else hidden
+
+
+def select_space(z_enc, z_dec, space: str = "concat"):
+    """The embedding the distance methods use: the input half, the label half, or both
+    concatenated. Works on numpy arrays and torch tensors alike."""
+    if space == "encoder":
+        return z_enc
+    if space == "decoder":
+        return z_dec
+    if space != "concat":
+        raise ValueError(f"unknown embed_space {space!r}")
+    if isinstance(z_enc, np.ndarray):
+        return np.concatenate([z_enc, z_dec], axis=1)
+    return torch.cat([z_enc, z_dec], dim=1)
 
 
 def _is_enc_dec(base) -> bool:
@@ -58,6 +80,9 @@ def _enc_dec_embeddings(
         labels = lab["input_ids"].to(device)
 
     pad_id = tokenizer.pad_token_id
+    # decoder input = [start] + labels, EOS included for every row. Shifting the padded
+    # label matrix as it is would drop the last column, i.e. the EOS of the longest row.
+    labels = torch.cat([labels, labels.new_full((labels.size(0), 1), pad_id)], dim=1)
     dec_in = base.prepare_decoder_input_ids_from_labels(labels=labels)
     dec_mask = (dec_in != pad_id).long()
 
@@ -66,8 +91,9 @@ def _enc_dec_embeddings(
         decoder_input_ids=dec_in, output_hidden_states=True, return_dict=True,
         use_cache=False,
     )
-    z_enc = masked_mean(out.encoder_last_hidden_state, enc["attention_mask"])
-    z_dec = masked_mean(out.decoder_hidden_states[-1], dec_mask)
+    z_enc = masked_mean(_real_positions(out.encoder_last_hidden_state, enc["attention_mask"]),
+                        enc["attention_mask"])
+    z_dec = masked_mean(_real_positions(out.decoder_hidden_states[-1], dec_mask), dec_mask)
     return z_enc, z_dec
 
 
@@ -96,9 +122,15 @@ def _causal_embeddings(
             cont_ids.append(g[0, len(pid):].tolist())
     else:
         cont_ids = [
-            tokenizer(t, max_length=max_target_len, truncation=True, add_special_tokens=False)["input_ids"]
+            tokenizer(causal_target(t), max_length=max_target_len, truncation=True,
+                      add_special_tokens=False)["input_ids"]
             for t in targets
         ]
+        # fine-tuning ends the label with EOS, and so does a generated continuation unless
+        # the label fills the whole budget (generation stops at max_target_len tokens)
+        if tokenizer.eos_token_id is not None:
+            cont_ids = [c + [tokenizer.eos_token_id] if len(c) < max_target_len else c
+                        for c in cont_ids]
         cont_ids = [c if len(c) > 0 else [pad_id] for c in cont_ids]
 
     full, prompt_lens, cont_lens = [], [], []
@@ -116,7 +148,7 @@ def _causal_embeddings(
 
     out = base(input_ids=input_ids, attention_mask=attn,
                output_hidden_states=True, return_dict=True, use_cache=False)
-    hidden = out.hidden_states[-1]  # [B,T,D]
+    hidden = _real_positions(out.hidden_states[-1], attn)  # [B,T,D]
 
     ar = torch.arange(T, device=device).unsqueeze(0)
     plens = torch.tensor(prompt_lens, device=device).unsqueeze(1)
@@ -149,7 +181,7 @@ def extract_embeddings(
     enc_dec = _is_enc_dec(base)
 
     if prefix:
-        texts = [f"{prefix} {t}" for t in texts]
+        texts = [f"{prefix} {t}".strip() for t in texts]
 
     z_enc_all, z_dec_all = [], []
     for i in range(0, len(texts), batch_size):

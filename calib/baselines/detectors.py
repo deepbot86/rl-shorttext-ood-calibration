@@ -5,7 +5,7 @@ so HIGHER = more OOD.
 
 Output-distribution baselines (MSP, energy, entropy) are all functions of the
 per-step token logits collected during a single generation pass, so the eval
-harness computes them together via `batch_logit_scores`. Mahalanobis/RMD use the
+harness computes them together via `batch_logit_scores`. Mahalanobis uses the
 pooled embeddings from calib.models.extract_embeddings. MC-Dropout and temperature
 scaling need the model directly.
 """
@@ -19,15 +19,23 @@ from typing import Dict, List, Optional
 import numpy as np
 import torch
 
+from calib.models.plain_wrapper import mask_position_ids
+
 logger = logging.getLogger(__name__)
 
 
 # --------------------------------------------------------------------------- #
 # Output-distribution scores from generation logits
 # --------------------------------------------------------------------------- #
+# temperatures tried by fit_temperature; batch_logit_scores can report the entropy at each,
+# so the entropy at the fitted global temperature needs no second decoding pass
+TS_GRID = np.geomspace(0.25, 8.0, 40)
+
+
 def batch_logit_scores(
     scores_list: List[torch.Tensor],
     gen_mask: Optional[torch.Tensor] = None,
+    temperatures: Optional[np.ndarray] = None,
 ) -> Dict[str, np.ndarray]:
     """Aggregate per-step logits into per-example OOD/confidence scores.
 
@@ -39,6 +47,7 @@ def batch_logit_scores(
       msp_conf  : geometric-mean max-softmax prob (sequence confidence in (0,1])
       msp_ood   : 1 - msp_conf                   (higher => more OOD)
       energy    : mean token energy -logsumexp(logits) (higher => more OOD)
+      entropy_grid : [B, len(temperatures)] mean token entropy of logits / T, if given
     """
     if len(scores_list) == 0:
         return {k: np.zeros(0) for k in ("entropy", "msp_conf", "msp_ood", "energy")}
@@ -52,6 +61,9 @@ def batch_logit_scores(
     ent = torch.zeros(B, T, device=device)
     logmax = torch.zeros(B, T, device=device)   # log of max softmax prob
     energy = torch.zeros(B, T, device=device)
+    temps = None if temperatures is None else torch.tensor(np.asarray(temperatures, dtype=np.float32),
+                                                             device=device)
+    ent_g = None if temps is None else torch.zeros(B, T, len(temps), device=device)
     for t, logit in enumerate(scores_list):
         logit = logit.float()
         logp = torch.log_softmax(logit, dim=-1)
@@ -62,6 +74,11 @@ def batch_logit_scores(
         ent[:, t] = -plogp.sum(-1)
         logmax[:, t] = logp.max(-1).values
         energy[:, t] = -torch.logsumexp(logit, dim=-1)
+        if temps is not None:
+            for g, tg in enumerate(temps):
+                lp = torch.log_softmax(logit / tg, dim=-1)
+                ent_g[:, t, g] = -torch.where(lp > -float("inf"), lp.exp() * lp,
+                                              torch.zeros_like(lp)).sum(-1)
 
     denom = gen_mask.sum(1).clamp_min(1)
     entropy = (ent * gen_mask).sum(1) / denom
@@ -69,12 +86,15 @@ def batch_logit_scores(
     msp_conf = geo_logconf.exp()                        # geometric mean prob
     energy_mean = (energy * gen_mask).sum(1) / denom
 
-    return {
+    out = {
         "entropy": entropy.detach().cpu().numpy(),
         "msp_conf": msp_conf.detach().cpu().numpy(),
         "msp_ood": (1.0 - msp_conf).detach().cpu().numpy(),
         "energy": energy_mean.detach().cpu().numpy(),
     }
+    if ent_g is not None:
+        out["entropy_grid"] = ((ent_g * gen_mask.unsqueeze(-1)).sum(1) / denom.unsqueeze(-1)).cpu().numpy()
+    return out
 
 
 # --------------------------------------------------------------------------- #
@@ -92,7 +112,7 @@ def fit_temperature(
     if len(logits) == 0:
         return 1.0
     if grid is None:
-        grid = np.geomspace(0.25, 8.0, 40)
+        grid = TS_GRID
     L = torch.tensor(logits, dtype=torch.float32)
     y = torch.tensor(labels, dtype=torch.long)
     best_T, best_nll = 1.0, float("inf")
@@ -111,49 +131,49 @@ def fit_temperature(
 def mc_dropout_predictive_entropy(
     model, input_ids, attention_mask, decoder_start_id=None, n_passes: int = 10
 ) -> np.ndarray:
-    """Predictive entropy of the first-step distribution under MC-Dropout.
+    """Predictive entropy of the first label token's distribution under MC-Dropout.
 
-    Enables dropout at inference, runs `n_passes` stochastic forward passes,
-    averages the first-step softmax, and returns its entropy per example
-    (higher => more OOD). First-step is cheap and a standard proxy.
+    Runs `n_passes` stochastic forward passes with dropout active, averages the
+    softmax over the first label token, and returns its entropy per example
+    (higher => more OOD). One step is cheap and a standard proxy.
     """
     base = getattr(model, "pretrained_model", model)
     was_training = base.training
-
-    def _enable_dropout(m):
-        for mod in m.modules():
-            if mod.__class__.__name__.startswith("Dropout"):
-                mod.train()
-
-    base.eval()
-    _enable_dropout(base)
+    # train mode, not just the nn.Dropout modules: BART and OPT apply dropout through
+    # nn.functional.dropout(training=self.training). These models have no batch norm.
+    base.train()
 
     enc_dec = bool(getattr(base.config, "is_encoder_decoder", False))
     B = input_ids.size(0)
-    probs_sum = None
-    for _ in range(n_passes):
+    try:
         if enc_dec:
             if decoder_start_id is None:
                 decoder_start_id = base.config.decoder_start_token_id
             dec_in = torch.full((B, 1), decoder_start_id, device=input_ids.device)
-            out = base(input_ids=input_ids, attention_mask=attention_mask,
-                       decoder_input_ids=dec_in)
-            step_logits = out.logits[:, -1, :]
-        else:
-            out = base(input_ids=input_ids, attention_mask=attention_mask)
-            step_logits = out.logits[:, -1, :]
-        p = torch.softmax(step_logits.float(), dim=-1)
-        probs_sum = p if probs_sum is None else probs_sum + p
+            # BART always emits a forced BOS first; condition on it so the step that
+            # is scored is the first label token
+            forced_bos = getattr(base.config, "forced_bos_token_id", None)
+            if forced_bos is None:
+                forced_bos = getattr(base.generation_config, "forced_bos_token_id", None)
+            if forced_bos is not None:
+                dec_in = torch.cat([dec_in, torch.full_like(dec_in, forced_bos)], dim=1)
+            kw = dict(decoder_input_ids=dec_in)
+        else:   # the last column is the last prompt token only if padding is on the left
+            kw = mask_position_ids(base, attention_mask)
+        probs_sum = None
+        for _ in range(n_passes):
+            out = base(input_ids=input_ids, attention_mask=attention_mask, **kw)
+            p = torch.softmax(out.logits[:, -1, :].float(), dim=-1)
+            probs_sum = p if probs_sum is None else probs_sum + p
+    finally:
+        base.train(was_training)
     mean_p = (probs_sum / n_passes).clamp_min(1e-12)
     pred_entropy = -(mean_p * mean_p.log()).sum(-1)
-
-    if not was_training:
-        base.eval()
     return pred_entropy.detach().cpu().numpy()
 
 
 # --------------------------------------------------------------------------- #
-# Static Mahalanobis / Relative Mahalanobis (Ren et al. 2023)
+# Static Mahalanobis (Ren et al. 2023)
 # --------------------------------------------------------------------------- #
 @dataclass
 class MahalanobisDetector:
@@ -173,26 +193,3 @@ class MahalanobisDetector:
         Z = np.asarray(Z, dtype=np.float64)
         d = Z - self.mu_
         return np.einsum("nd,de,ne->n", d, self.prec_, d)  # higher => more OOD
-
-
-@dataclass
-class RelativeMahalanobisDetector:
-    """RMD = MD_in - MD_background (Ren et al.). The background Gaussian is fit on a
-    broad corpus; positive RMD => more OOD. If no background is provided, RMD is
-    undefined and we fall back to plain MD (logged)."""
-    reg_covar: float = 1e-4
-
-    def fit(self, Z_in: np.ndarray, Z_background: Optional[np.ndarray] = None) -> "RelativeMahalanobisDetector":
-        self.md_in_ = MahalanobisDetector(self.reg_covar).fit(Z_in)
-        if Z_background is None or len(Z_background) < Z_in.shape[1] + 2:
-            logger.warning("RMD: no/insufficient background corpus -> falling back to plain MD.")
-            self.md_bg_ = None
-        else:
-            self.md_bg_ = MahalanobisDetector(self.reg_covar).fit(Z_background)
-        return self
-
-    def score(self, Z: np.ndarray) -> np.ndarray:
-        s = self.md_in_.score(Z)
-        if self.md_bg_ is not None:
-            s = s - self.md_bg_.score(Z)
-        return s

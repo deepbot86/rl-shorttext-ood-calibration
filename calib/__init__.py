@@ -1,8 +1,9 @@
 """calib — RL-tuned calibration for short-text OOD detection.
 
-Clean package refactored from the original standalone scripts
-(bart_entropy_rl.py, rl_finetune_intent.py, ...). See .kiro/steering/project.md
-for the experiment plan and skills/ for the per-component procedures.
+Package layout: `config` (run configuration and bookkeeping), `data` (datasets and
+ID / near-OOD / far-OOD pairings), `models` (temperature-head wrappers, embeddings,
+PEFT), `train` (supervised fine-tuning), `rl` (entropy- and distance-aware RL
+calibration), `baselines` (post-hoc detectors), `eval` and `metrics`.
 """
 
 __version__ = "0.1.0"

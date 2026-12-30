@@ -1,0 +1,29 @@
+% MASSIVE (en-US) near-OOD AUROC, all nine backbones, full baseline suite.
+% Re-run (fixed code), 5 seeds (0-4). Entropy-RL and DARL: GRPO (configs/grpo_final_tier_massive*.yaml);
+% Combined: self-critical. Values transcribed from the node's scripts/paper_tables.py table3
+% --estimator mixed; check against that output.
+\begin{table*}[tp]\centering\small
+\setlength{\tabcolsep}{4pt}
+\resizebox{\textwidth}{!}{%
+\begin{tabular}{lccccccc}
+\toprule
+Model & MSP & Energy & MC-Dropout & Mahalanobis & Entropy-RL (ours) & DARL (ours) & Combined (ours) \\
+\midrule
+BART-base & 0.832\,$\pm$\,0.034 & 0.567\,$\pm$\,0.056 & 0.807\,$\pm$\,0.034 & 0.834\,$\pm$\,0.018 & \textbf{0.940\,$\pm$\,0.016} & 0.899\,$\pm$\,0.008 & 0.885\,$\pm$\,0.015 \\
+T5-base & 0.770\,$\pm$\,0.068 & 0.644\,$\pm$\,0.048 & 0.720\,$\pm$\,0.046 & 0.769\,$\pm$\,0.028 & \textbf{0.901\,$\pm$\,0.016} & 0.834\,$\pm$\,0.028 & 0.815\,$\pm$\,0.033 \\
+\addlinespace
+GPT-2 & 0.800\,$\pm$\,0.028 & 0.599\,$\pm$\,0.068 & 0.782\,$\pm$\,0.021 & 0.792\,$\pm$\,0.038 & 0.869\,$\pm$\,0.019 & \textbf{0.888\,$\pm$\,0.022} & 0.848\,$\pm$\,0.041 \\
+Qwen2.5-0.5B & 0.837\,$\pm$\,0.032 & 0.586\,$\pm$\,0.080 & 0.798\,$\pm$\,0.026 & 0.784\,$\pm$\,0.021 & \textbf{0.922\,$\pm$\,0.009} & 0.898\,$\pm$\,0.013 & 0.849\,$\pm$\,0.020 \\
+OPT-350M & 0.836\,$\pm$\,0.037 & 0.632\,$\pm$\,0.082 & 0.802\,$\pm$\,0.026 & 0.797\,$\pm$\,0.030 & \textbf{0.937\,$\pm$\,0.014} & 0.893\,$\pm$\,0.024 & 0.863\,$\pm$\,0.033 \\
+Pythia-410M & 0.826\,$\pm$\,0.030 & 0.597\,$\pm$\,0.061 & 0.786\,$\pm$\,0.043 & 0.789\,$\pm$\,0.018 & \textbf{0.915\,$\pm$\,0.007} & 0.886\,$\pm$\,0.024 & 0.873\,$\pm$\,0.018 \\
+SmolLM2-360M & 0.843\,$\pm$\,0.028 & 0.634\,$\pm$\,0.064 & 0.802\,$\pm$\,0.027 & 0.819\,$\pm$\,0.037 & \textbf{0.929\,$\pm$\,0.010} & 0.912\,$\pm$\,0.022 & 0.885\,$\pm$\,0.028 \\
+TinyLlama-1.1B & 0.849\,$\pm$\,0.026 & 0.554\,$\pm$\,0.062 & 0.543\,$\pm$\,0.020 & 0.815\,$\pm$\,0.024 & \textbf{0.947\,$\pm$\,0.007} & 0.894\,$\pm$\,0.019 & 0.885\,$\pm$\,0.029 \\
+OLMo-2-1B-Instruct (T\"ulu) & 0.845\,$\pm$\,0.023 & 0.640\,$\pm$\,0.098 & 0.816\,$\pm$\,0.023 & 0.798\,$\pm$\,0.025 & \textbf{0.927\,$\pm$\,0.010} & 0.916\,$\pm$\,0.011 & 0.847\,$\pm$\,0.026 \\
+\bottomrule
+\end{tabular}}
+\caption{Near-OOD AUROC on MASSIVE (en-US), mean$\pm$std over 5 seeds, all nine backbones vs.\
+the full baseline suite; best mean per row in bold. Combined uses the self-critical estimator.
+MASSIVE is markedly harder than CLINC150 for the baselines. Entropy-RL and DARL exceed every
+baseline on all nine backbones, and Entropy-RL is the strongest method on eight.}
+\label{tab:massive}
+\end{table*}

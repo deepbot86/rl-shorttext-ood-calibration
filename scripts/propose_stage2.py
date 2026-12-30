@@ -1,0 +1,117 @@
+#!/usr/bin/env python
+"""Guided stage 2: propose new variants with TPE, warm-started from stage-1 results.
+
+For each method x architecture family, every ranked stage-1 variant becomes a completed
+trial whose value is its paired gain over `default` (scripts/select_tuned.rank); a TPE
+sampler then proposes `--n` new settings from the same search space. Proposals run on
+seed 0 of the family's models only; duplicates of tried settings are skipped.
+Needs optuna (`pip install optuna==5.1.0`); it runs where the tier is written, not on
+the GPU nodes.
+
+  python scripts/propose_stage2.py --runs $DATA_ROOT/runs --tier configs/tune_stage1.yaml \\
+      --out configs/tune_stage2.yaml --n 8
+"""
+
+import argparse
+import copy
+import math
+import os
+import sys
+
+import yaml
+
+HERE = os.path.dirname(os.path.abspath(__file__))
+sys.path.insert(0, HERE)
+sys.path.insert(0, os.path.dirname(HERE))
+
+import make_tune_tiers  # noqa: E402
+import select_tuned  # noqa: E402
+
+FAMILY_TAG = {"encoder_decoder": "ed", "decoder_only": "do"}
+TUNED_METHODS = ("distance_rl", "entropy_rl", "combined")
+
+
+def propose(ranked, variants_by_name, space, n: int, seed: int):
+    """`n` new override dicts from TPE warm-started with (overrides, mean_gain) pairs."""
+    import optuna
+    from optuna.distributions import CategoricalDistribution
+
+    optuna.logging.set_verbosity(optuna.logging.WARNING)
+    dists = {k: CategoricalDistribution(list(v)) for k, v in sorted(space.items())}
+    defaults = {k: None for k in dists}
+    study = optuna.create_study(direction="maximize",
+                                sampler=optuna.samplers.TPESampler(seed=seed, multivariate=True))
+    tried = set()
+    for r in ranked:
+        o = dict(variants_by_name[r["variant"]].get("overrides") or {})
+        params = {k: o.get(k, defaults[k]) for k in dists}
+        if any(v is None or v not in dists[k].choices for k, v in params.items()):
+            continue        # `default` and variants outside this space carry no point
+        study.add_trial(optuna.trial.create_trial(params=params, distributions=dists,
+                                                  value=r["mean_gain"]))
+        tried.add(tuple(sorted(params.items())))
+    out, attempts = [], 0
+    while len(out) < n and attempts < 50 * n:
+        attempts += 1
+        t = study.ask(dists)
+        key = tuple(sorted(t.params.items()))
+        if key in tried:
+            study.tell(t, state=optuna.trial.TrialState.FAIL)
+            continue
+        tried.add(key)
+        out.append(dict(t.params))
+        study.tell(t, state=optuna.trial.TrialState.FAIL)   # unknown until it has run
+    if len(out) < n and math.prod(len(d.choices) for d in dists.values()) <= 100_000:
+        # in a small space TPE keeps returning settings already tried; fill the rest
+        # with untried settings drawn at random (seeded)
+        import itertools
+        import random
+        keys = sorted(dists)
+        untried = [dict(zip(keys, c)) for c in itertools.product(*(dists[k].choices for k in keys))
+                   if tuple(sorted(zip(keys, c))) not in tried]
+        out += random.Random(seed).sample(untried, min(n - len(out), len(untried)))
+    return out
+
+
+def build_stage2(src_tier, rows, n: int, seed: int = 0):
+    t = copy.deepcopy(src_tier)
+    by_name = {v["name"]: v for v in src_tier["axes"]["variants"]}
+    models = src_tier["axes"]["models"]
+    new = []
+    methods = [m for m in TUNED_METHODS if m in src_tier["axes"]["methods"]]
+    for method in methods:
+        for fam, tag in FAMILY_TAG.items():
+            fam_models = [m for m in models if select_tuned.family_of(m) == fam]
+            ranked = select_tuned.rank(rows, method, fam)
+            if not fam_models or not ranked:
+                continue
+            for i, o in enumerate(propose(ranked, by_name, make_tune_tiers.SPACES[method], n,
+                                          seed + len(new))):
+                new.append({"name": f"t{make_tune_tiers.PREFIX[method]}-{tag}{i + 1:02d}",
+                            "methods": [method], "models": fam_models, "overrides": o})
+    # `default` stays so each new variant is paired with it on the same cells (already run)
+    t["axes"]["variants"] = [by_name["default"]] + new
+    t["axes"]["methods"] = methods
+    t["axes"]["seeds"] = [0]
+    return t
+
+
+def main():
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--runs", nargs="+", required=True)
+    ap.add_argument("--tier", required=True, help="the stage-1 tier the runs came from")
+    ap.add_argument("--out", required=True)
+    ap.add_argument("--n", type=int, default=8, help="proposals per method x family")
+    ap.add_argument("--seed", type=int, default=0)
+    args = ap.parse_args()
+    with open(args.tier) as f:
+        src = yaml.safe_load(f)
+    tier = build_stage2(src, select_tuned.load(*args.runs), args.n, args.seed)
+    with open(args.out, "w") as f:
+        f.write("# GENERATED by scripts/propose_stage2.py (TPE warm-started from stage 1).\n")
+        yaml.safe_dump(tier, f, sort_keys=False)
+    print(f"wrote {args.out}: {len(tier['axes']['variants']) - 1} proposals")
+
+
+if __name__ == "__main__":
+    main()
